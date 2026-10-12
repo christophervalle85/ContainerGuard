@@ -137,5 +137,5 @@ fixture tests do not depend on live vulnerability counts.
 
 Implementation covers artifact validation, bounded generation, persistence and
 downloads, immutable policy versions, rule evaluation, and saved API results.
-Focused tests and end-to-end verification cover each boundary. See [SBOM
-artifacts](sboms.md) for the artifact half of the design.
+Focused tests and end-to-end verification cover each boundary.
+See [SBOM artifacts](sboms.md) for the artifact half of the design.

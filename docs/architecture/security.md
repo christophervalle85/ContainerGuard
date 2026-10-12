@@ -1,9 +1,10 @@
 # Security and quality design
 
-Status: implemented and locally verified on October 11, 2026. GitHub execution,
-controlled red CI demonstrations, and a repeat from a committed clean checkout
-remain pending. See [verification](../development/verification.md) for evidence
-and scope; this document retains the rationale behind the controls.
+Status: implemented and verified locally and in GitHub CI on October 11, 2026,
+including controlled red/green workflow runs and a committed clean checkout.
+See [verification](../development/verification.md) for evidence and limits;
+independent setup by a second developer remains unverified. This document retains
+the rationale behind the controls.
 
 ## Purpose and scope
 

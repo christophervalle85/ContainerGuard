@@ -1,6 +1,7 @@
 # Frontend architecture
 
-Status: implemented and locally verified.
+Status: implemented. Local and GitHub CI verification results are recorded in
+[verification](../development/verification.md).
 
 ## Purpose and scope
 
@@ -369,7 +370,8 @@ browser tests, Ruff, ESLint, Prettier, TypeScript, production build, Compose
 validation, and all three application image builds. An independent review found no
 serious defects. Its minor findings were resolved: safe 502/504 availability
 messages, current setup docs, and explicit UTC timestamp conventions. The focused
-review follow-up found no remaining issues. GitHub CI has not yet run for these
-uncommitted changes. Focused layout/keyboard checks are not a complete
-accessibility audit; public deployment and authentication remain outside this
-scope.
+review follow-up found no remaining issues. These numbers describe the original
+frontend verification checkpoint. Later GitHub CI results are recorded in
+[verification](../development/verification.md). Focused layout/keyboard checks are
+not a complete accessibility audit; public deployment and authentication remain
+outside this scope.
