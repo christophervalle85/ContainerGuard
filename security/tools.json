@@ -1,6 +1,6 @@
 {
   "trivy": {
-    "version": "0.75.0+cg.3",
+    "version": "0.75.0+cg.4",
     "build_target": "trivy",
     "dockerfile": "Dockerfile.worker",
     "source_commit": "591e9799316a602e703f0b484f6c6d7b234ec8f3",
@@ -9,7 +9,8 @@
     "x_net_version": "0.64.0",
     "containerd_version": "2.4.2",
     "go_jose_version": "4.1.6",
-    "klauspost_compress_version": "1.20.2"
+    "klauspost_compress_version": "1.20.2",
+    "opentelemetry_version": "1.47.0"
   },
   "gitleaks": {
     "version": "8.30.1",

@@ -243,7 +243,7 @@ def release_images(directory):
     }
 
 
-def prepare_evidence(directory, images, scanner_version="0.75.0+cg.3"):
+def prepare_evidence(directory, images, scanner_version="0.75.0+cg.4"):
     from datetime import UTC, datetime
 
     from scripts.security_gate import evaluate_report
@@ -291,14 +291,16 @@ def prepare_evidence(directory, images, scanner_version="0.75.0+cg.3"):
         )
 
 
-@pytest.mark.parametrize("version", ["0.75.0", "0.75.0+cg.1", "0.75.0+cg.3"])
+@pytest.mark.parametrize("version", ["0.75.0", "0.75.0+cg.1", "0.75.0+cg.4"])
 def test_release_evidence_accepts_reviewed_scanner_versions(tmp_path, version):
     images = release_images(tmp_path)
     prepare_evidence(tmp_path, images, version)
     assert seal_evidence(tmp_path, images)
 
 
-@pytest.mark.parametrize("version", ["0.74.0", "0.75.0+cg.2", "0.75.0+cg.4", "", None])
+@pytest.mark.parametrize(
+    "version", ["0.74.0", "0.75.0+cg.2", "0.75.0+cg.3", "0.75.0+cg.5", "", None]
+)
 def test_release_evidence_rejects_unlisted_scanner_version(tmp_path, version):
     images = release_images(tmp_path)
     prepare_evidence(tmp_path, images, version)

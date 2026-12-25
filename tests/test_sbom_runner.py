@@ -162,7 +162,8 @@ def test_unexpected_errors_are_not_hidden(monkeypatch, error):
         ("linux/arm64", "0.75.0"),
         ("linux/amd64", "0.74.0"),
         ("linux/amd64", "0.75.0+cg.2"),
-        ("linux/amd64", "0.75.0+cg.4"),
+        ("linux/amd64", "0.75.0+cg.3"),
+        ("linux/amd64", "0.75.0+cg.5"),
     ],
 )
 def test_unsupported_metadata_is_rejected_before_execution(
@@ -176,7 +177,7 @@ def test_unsupported_metadata_is_rejected_before_execution(
     assert calls == []
 
 
-@pytest.mark.parametrize("version", ["0.75.0+cg.1", "0.75.0+cg.3"])
+@pytest.mark.parametrize("version", ["0.75.0+cg.1", "0.75.0+cg.4"])
 def test_collect_accepts_the_patched_scanner_contract(monkeypatch, version):
     module = runner()
     payload = (

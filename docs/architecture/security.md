@@ -222,7 +222,7 @@ Debian 13 trial still had 52 HIGH findings. The selected runtime uses pinned Alp
 Python, removes unused pip and its vendored packages, updates a named set of
 Alpine packages in every runtime image, installs exact Nginx versions in the
 frontend, and rebuilds Trivy 0.75.0 with Go 1.27.5 and newer x/net, containerd,
-go-jose and compress modules. The patched scanner identifies itself as
-`0.75.0+cg.3`. No vulnerability exceptions
+go-jose, compress and OpenTelemetry modules. The patched scanner identifies itself as
+`0.75.0+cg.4`. No vulnerability exceptions
 were added. See [container maintenance](containers.md#resource-bounds-and-scanner-maintenance)
 for the downstream build's upkeep and the actual sizing observations.

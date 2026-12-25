@@ -258,7 +258,9 @@ def test_outcome_accepts_one_available_artifact_or_one_failure():
     assert SbomOutcome(None, "sbom_timeout").error_code == "sbom_timeout"
 
 
-@pytest.mark.parametrize("version", ["0.75.0+cg.1", "0.75.0+cg.2", "0.75.0+cg.3"])
+@pytest.mark.parametrize(
+    "version", ["0.75.0+cg.1", "0.75.0+cg.2", "0.75.0+cg.3", "0.75.0+cg.4"]
+)
 def test_patched_scanner_sbom_preserves_its_exact_version(version):
     value = document()
     value["metadata"]["tools"]["components"][0]["version"] = version
@@ -266,7 +268,7 @@ def test_patched_scanner_sbom_preserves_its_exact_version(version):
     assert artifact.scanner_version == version
 
 
-@pytest.mark.parametrize("version", ["0.74.0", "0.75.0+cg.4"])
+@pytest.mark.parametrize("version", ["0.74.0", "0.75.0+cg.5"])
 def test_unreviewed_scanner_version_is_rejected_even_when_it_matches(version):
     value = document()
     value["metadata"]["tools"]["components"][0]["version"] = version
@@ -275,7 +277,8 @@ def test_unreviewed_scanner_version_is_rejected_even_when_it_matches(version):
 
 
 @pytest.mark.parametrize(
-    "expected", ["0.75.0", "0.75.0+cg.1", "0.75.0+cg.2", "0.75.0+cg.3"]
+    "expected",
+    ["0.75.0", "0.75.0+cg.1", "0.75.0+cg.2", "0.75.0+cg.3", "0.75.0+cg.4"],
 )
 def test_sbom_tool_version_must_match_the_scan_version(expected):
     value = document()
