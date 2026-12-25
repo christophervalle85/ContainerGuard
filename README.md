@@ -220,7 +220,10 @@ the scan waits in the queue. The first scan can take longer while Trivy download
 its vulnerability database.
 
 Open the findings endpoint after completion. New scans return `mock: false`,
-including empty pages. Missing fixes appear as `fixed_version: null`. Try
+including empty pages. Missing fixes appear as `fixed_version: null`. When an
+image holds the same package and version more than once, each copy is listed;
+`package_path` tells them apart. It is `null` when the scanner reports no path, as
+for system packages, and for scans saved before the field was added. Try
 `docker.io/library/alpine:3.20.0` for the image that produced findings in our
 local demonstration; counts can change as the scanner database updates.
 

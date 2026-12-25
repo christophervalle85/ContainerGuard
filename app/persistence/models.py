@@ -71,21 +71,12 @@ class Scan(Base):
 class Finding(Base):
     __tablename__ = "findings"
     __table_args__ = (
-        UniqueConstraint(
-            "scan_id",
-            "vulnerability_id",
-            "package_name",
-            "package_type",
-            "target",
-            "installed_version",
-            name="uq_findings_occurrence",
-        ),
+        UniqueConstraint("scan_id", "occurrence_order", name="uq_findings_scan_order"),
         CheckConstraint(
             "severity IN ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN')",
             name="ck_findings_severity",
         ),
         Index("ix_findings_scan_severity", "scan_id", "severity"),
-        Index("ix_findings_scan_order", "scan_id", "occurrence_order"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -96,6 +87,7 @@ class Finding(Base):
     package_name: Mapped[str] = mapped_column(Text)
     package_type: Mapped[str] = mapped_column(Text)
     target: Mapped[str] = mapped_column(Text)
+    package_path: Mapped[str | None] = mapped_column(Text)
     installed_version: Mapped[str] = mapped_column(Text)
     fixed_version: Mapped[str | None] = mapped_column(Text)
     severity: Mapped[str] = mapped_column(Text)

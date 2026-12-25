@@ -48,7 +48,8 @@ def test_finding_write_failure_rolls_back_entire_submission(monkeypatch) -> None
     repository = import_module("app.persistence.repository")
     original = repository.build_mock_findings
     sample = original()[0]
-    monkeypatch.setattr(repository, "build_mock_findings", lambda: [sample, sample])
+    unsaveable = sample.model_copy(update={"title": None})
+    monkeypatch.setattr(repository, "build_mock_findings", lambda: [sample, unsaveable])
     with isolated_repository_engine() as engine:
         with Session(engine) as session:
             with pytest.raises(IntegrityError):

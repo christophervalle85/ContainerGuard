@@ -95,6 +95,7 @@ def test_completion_commits_image_metadata_and_all_findings(with_findings):
                 assert (
                     stored.vulnerability_id,
                     stored.package_name,
+                    stored.package_path,
                     stored.package_type,
                     stored.target,
                     stored.installed_version,
@@ -105,6 +106,7 @@ def test_completion_commits_image_metadata_and_all_findings(with_findings):
                 ) == (
                     expected.vulnerability_id,
                     expected.package_name,
+                    expected.package_path,
                     expected.package_type,
                     expected.target,
                     expected.installed_version,

@@ -31,10 +31,10 @@ and requests vulnerability findings as JSON. Execution uses no shell, with a
 wall-clock deadline and separate limits for JSON output and diagnostic output.
 Raw diagnostic text is not included in public error messages.
 
-The parser preserves package type, target, installed version, and vulnerability
-ID for each finding occurrence. Missing fixed versions stay null. Missing or
-unrecognized severity becomes UNKNOWN. A valid report with no vulnerabilities
-produces an empty list. Zero findings does not establish that an image is safe;
+The parser preserves package type, target, package path when reported, installed
+version, and vulnerability ID for each finding occurrence. Missing fixed versions
+stay null. Missing or unrecognized severity becomes UNKNOWN. A valid report with no
+vulnerabilities produces an empty list. Zero findings does not establish that an image is safe;
 in particular, an unsupported distribution may no longer receive useful
 vulnerability updates.
 

@@ -7,6 +7,7 @@ def build_mock_findings() -> list[Finding]:
         Finding(
             vulnerability_id="MOCK-001",
             package_name="demo-library-a",
+            package_path=None,
             installed_version="1.0",
             fixed_version="1.1",
             severity=Severity.CRITICAL,
@@ -15,6 +16,7 @@ def build_mock_findings() -> list[Finding]:
         Finding(
             vulnerability_id="MOCK-002",
             package_name="demo-library-b",
+            package_path=None,
             installed_version="2.0",
             fixed_version="2.1",
             severity=Severity.HIGH,
@@ -23,6 +25,7 @@ def build_mock_findings() -> list[Finding]:
         Finding(
             vulnerability_id="MOCK-003",
             package_name="demo-library-c",
+            package_path=None,
             installed_version="3.0",
             fixed_version=None,
             severity=Severity.UNKNOWN,

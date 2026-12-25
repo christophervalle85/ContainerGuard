@@ -34,7 +34,7 @@ def test_initial_migration_matches_models_and_can_be_reapplied() -> None:
                 "evaluations",
             }
             context = MigrationContext.configure(connection)
-            assert context.get_current_revision() == "0003"
+            assert context.get_current_revision() == "0004"
             assert compare_metadata(context, Base.metadata) == []
 
             checks = inspect(connection).get_check_constraints("scans", schema=schema)
@@ -150,3 +150,47 @@ def test_policy_upgrade_preserves_saved_artifact_and_scan():
             assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
         command.downgrade(config, "0002")
         assert connection.scalar(text("SELECT count(*) FROM sbom_artifacts")) == 1
+
+
+def test_finding_position_upgrade_keeps_rows_and_downgrade_never_drops_them():
+    from uuid import uuid4
+
+    import pytest
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+
+    insert = text(
+        "INSERT INTO findings (id, scan_id, vulnerability_id, package_name, "
+        "package_type, target, installed_version, severity, title, "
+        "occurrence_order) VALUES (:id, :scan, 'CVE-example', 'wheel', "
+        "'python-pkg', 'Python', '1.0', 'HIGH', 'Retained finding', :position)"
+    )
+    count = text("SELECT count(*) FROM findings")
+    with isolated_model_connection() as connection:
+        schema = connection.get_execution_options()["schema_translate_map"][None]
+        connection.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
+        config = Config("alembic.ini")
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0003")
+        scan_id = uuid4()
+        connection.execute(
+            text(
+                "INSERT INTO scans (id, submitted_reference, status, created_at) "
+                "VALUES (:id, 'python', 'completed', now())"
+            ),
+            {"id": scan_id},
+        )
+        connection.execute(insert, {"id": uuid4(), "scan": scan_id, "position": 0})
+        command.upgrade(config, "0004")
+        assert connection.scalar(text("SELECT package_path FROM findings")) is None
+
+        command.downgrade(config, "0003")
+        assert connection.scalar(count) == 1
+        command.upgrade(config, "0004")
+
+        connection.execute(insert, {"id": uuid4(), "scan": scan_id, "position": 1})
+        with pytest.raises(IntegrityError), connection.begin_nested():
+            connection.execute(insert, {"id": uuid4(), "scan": scan_id, "position": 1})
+        with pytest.raises(IntegrityError), connection.begin_nested():
+            command.downgrade(config, "0003")
+        assert connection.scalar(count) == 2

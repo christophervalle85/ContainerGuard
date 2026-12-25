@@ -28,7 +28,7 @@ def policy(engine, **overrides):
         )
 
 
-def add_high_occurrences(engine, scan_id):
+def add_high_occurrences(engine, scan_id, names=("library-a", "library-b")):
     with Session(engine) as session, session.begin():
         session.add_all(
             [
@@ -44,7 +44,7 @@ def add_high_occurrences(engine, scan_id):
                     title="Fixture finding",
                     occurrence_order=number,
                 )
-                for number, name in enumerate(("library-a", "library-b"))
+                for number, name in enumerate(names)
             ]
         )
 
@@ -90,12 +90,17 @@ def test_real_completed_scan_uses_verified_sbom_requirement(
         assert result.error_code is None
 
 
-def test_repeated_cve_occurrences_are_counted_individually_in_sql():
+@pytest.mark.parametrize(
+    "names",
+    [("library-a", "library-b"), ("library-a", "library-a")],
+    ids=["two-packages", "same-package-twice"],
+)
+def test_repeated_cve_occurrences_are_counted_individually_in_sql(names):
     evaluator = service()
     with isolated_repository_engine() as engine:
         version = policy(engine, max_high=1, require_sbom=False)
         scan_id = seed(engine)
-        add_high_occurrences(engine, scan_id)
+        add_high_occurrences(engine, scan_id, names)
         statements = []
 
         def capture(connection, cursor, statement, parameters, context, executemany):

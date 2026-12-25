@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas import ScanSubmission
 from app.persistence.models import Finding, Image, Scan
+from app.persistence.repository import get_scan_findings
 from app.registries.docker_hub import RegistryRequestError
 from app.scanning.trivy.process_runner import ProcessExecutionError
 from app.scanning.trivy.sbom import SbomOutcome
@@ -175,11 +176,49 @@ def test_expected_external_failures_are_saved_with_safe_details(
             assert session.scalar(select(func.count()).select_from(Finding)) == 0
 
 
-def test_failed_completion_is_rolled_back_then_recorded_as_failure(monkeypatch):
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["usr/lib/python3/vendor/METADATA", "usr/lib/python3/METADATA"],
+        [None, None],
+    ],
+    ids=["two-paths", "no-paths"],
+)
+def test_same_package_installed_twice_keeps_every_finding(monkeypatch, paths):
     report = json.loads(report_text())
-    duplicates = report["Results"][0]["Vulnerabilities"]
-    duplicates.append(duplicates[0].copy())
+    vulnerabilities = report["Results"][0]["Vulnerabilities"]
+    vulnerabilities.append(vulnerabilities[0].copy())
+    copies = [vulnerabilities[0], vulnerabilities[-1]]
+    for finding, path in zip(copies, paths, strict=True):
+        finding["PkgPath"] = path
     workflow = prepare_scanner(monkeypatch, json.dumps(report))
+    with isolated_repository_engine() as engine:
+        with Session(engine) as session:
+            scan_id = workflow.perform_trivy_scan(session, SUBMISSION)
+        with Session(engine) as session:
+            assert session.get(Scan, scan_id).status == "completed"
+            page = get_scan_findings(session, scan_id, limit=20, offset=0)
+            assert page.total == 4
+            saved = [
+                finding.package_path
+                for finding in page.items
+                if finding.vulnerability_id == copies[0]["VulnerabilityID"]
+                and finding.package_name == copies[0]["PkgName"]
+                and finding.installed_version == copies[0]["InstalledVersion"]
+                and finding.severity == copies[0]["Severity"]
+            ]
+            assert saved == paths
+
+
+def test_failed_completion_is_rolled_back_then_recorded_as_failure(monkeypatch):
+    workflow = prepare_scanner(monkeypatch, report_text())
+    parse_findings = workflow.parse_trivy_findings
+
+    def reuse_report_position(report):
+        findings = parse_findings(report)
+        return [*findings, findings[0]]
+
+    monkeypatch.setattr(workflow, "parse_trivy_findings", reuse_report_position)
     with isolated_repository_engine() as engine:
         with Session(engine) as session:
             scan_id = workflow.perform_trivy_scan(session, SUBMISSION)

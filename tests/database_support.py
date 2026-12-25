@@ -87,6 +87,8 @@ def isolated_repository_engine() -> Iterator[Engine]:
         with engine.begin() as connection:
             verify_connected_test_database(connection)
             connection.execute(CreateSchema(schema))
+            # Alembic's ALTER statements ignore schema_translate_map.
+            connection.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
             config = Config("alembic.ini")
             config.attributes["connection"] = connection
             command.upgrade(config, "head")

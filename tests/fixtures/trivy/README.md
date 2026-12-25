@@ -12,7 +12,8 @@ vulnerability databases.
 
 `findings.json` is a synthetic report with explicitly fictional FIXTURE IDs and
 packages. It exercises repeated vulnerability IDs across packages and targets,
-missing optional fields, an empty fixed version, and lowercase severity. These
+missing optional fields, a package path, an empty fixed version, and lowercase
+severity. These
 are parser test inputs, not vulnerabilities reported by a live scan.
 
 

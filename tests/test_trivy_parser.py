@@ -80,6 +80,7 @@ def test_parse_findings_preserves_distinct_packages_and_targets() -> None:
             "fixed_version": "1.1",
             "severity": "CRITICAL",
             "title": "Fictional parser finding",
+            "package_path": None,
             "occurrence_order": 0,
         },
         {
@@ -91,6 +92,7 @@ def test_parse_findings_preserves_distinct_packages_and_targets() -> None:
             "fixed_version": None,
             "severity": "HIGH",
             "title": "Fictional finding in another package",
+            "package_path": None,
             "occurrence_order": 1,
         },
         {
@@ -102,6 +104,7 @@ def test_parse_findings_preserves_distinct_packages_and_targets() -> None:
             "fixed_version": None,
             "severity": "UNKNOWN",
             "title": "FIXTURE-001",
+            "package_path": "demo/site-packages/METADATA",
             "occurrence_order": 2,
         },
     ]

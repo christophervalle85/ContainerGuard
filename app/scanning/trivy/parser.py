@@ -43,6 +43,7 @@ class ParsedFinding:
     fixed_version: str | None
     severity: Severity
     title: str
+    package_path: str | None
     occurrence_order: int
 
 
@@ -106,6 +107,9 @@ def parse_trivy_findings(report: dict[str, Any]) -> list[ParsedFinding]:
                     title=(
                         _optional_text(vulnerability.get("Title"), "Title")
                         or vulnerability_id
+                    ),
+                    package_path=_optional_text(
+                        vulnerability.get("PkgPath"), "PkgPath"
                     ),
                     occurrence_order=len(findings),
                 )
