@@ -163,6 +163,7 @@ def get_scan_findings(
             FindingResponse(
                 vulnerability_id=finding.vulnerability_id,
                 package_name=finding.package_name,
+                package_path=finding.package_path,
                 installed_version=finding.installed_version,
                 fixed_version=finding.fixed_version,
                 severity=finding.severity,
@@ -281,6 +282,7 @@ def _build_trivy_finding_records(
             package_name=finding.package_name,
             package_type=finding.package_type,
             target=finding.target,
+            package_path=finding.package_path,
             installed_version=finding.installed_version,
             fixed_version=finding.fixed_version,
             severity=finding.severity.value,

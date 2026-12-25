@@ -156,6 +156,7 @@ FINDING_DATA = {
     "package_name": "demo-library",
     "package_type": "fixture",
     "target": "/fictional/package-list",
+    "package_path": "/fictional/package",
     "installed_version": "1.0",
     "fixed_version": None,
     "severity": "UNKNOWN",
@@ -199,8 +200,17 @@ def test_finding_preserves_unknown_severity_and_missing_fix(finding_session) -> 
         {"package_type": "another-type"},
         {"target": "/another/fictional-target"},
         {"installed_version": "2.0"},
+        {"package_path": "/another/package/path"},
+        {},
     ],
-    ids=["package", "package-type", "target", "installed-version"],
+    ids=[
+        "package",
+        "package-type",
+        "target",
+        "installed-version",
+        "package-path",
+        "identical-details",
+    ],
 )
 def test_same_vulnerability_can_have_distinct_occurrences(
     finding_session, difference: dict
@@ -215,11 +225,12 @@ def test_same_vulnerability_can_have_distinct_occurrences(
     assert first.id != second.id
 
 
-def test_duplicate_finding_occurrence_is_rejected(finding_session) -> None:
+def test_reused_report_position_is_rejected(finding_session) -> None:
     models, session, scan = finding_session
     session.add(models.Finding(scan_id=scan.id, **FINDING_DATA))
     session.flush()
-    session.add(models.Finding(scan_id=scan.id, **FINDING_DATA))
+    other = FINDING_DATA | {"package_name": "another-library"}
+    session.add(models.Finding(scan_id=scan.id, **other))
     with pytest.raises(IntegrityError):
         session.flush()
 

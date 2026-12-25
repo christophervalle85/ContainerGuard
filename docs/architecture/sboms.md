@@ -49,10 +49,11 @@ and a fixed safe error code/message when generation failed.
 An available artifact must contain UTF-8 JSON with `bomFormat: CycloneDX` and
 `specVersion: 1.7`, the format observed from the pinned Trivy 0.75.0. Root metadata
 must contain a container component, a package URL identifying the pinned image,
-and a Trivy tool component with version 0.75.0. The inventory is a JSON list of
-component objects with nonempty type/name fields and string identifiers/versions
-when supplied. Empty inventories are allowed; zero components is not itself an
-execution failure. Repeated JSON keys and non-finite numeric constants are rejected.
+and a Trivy tool component with an accepted version (0.75.0 or a reviewed patched
+build) that matches the scan's. The inventory is a JSON list of component objects
+with nonempty type/name fields and string identifiers/versions when supplied.
+Empty inventories are allowed; zero components is not itself an execution
+failure. Repeated JSON keys and non-finite numeric constants are rejected.
 
 The package URL must identify the expected repository, SHA-256 digest, and amd64
 architecture; canonicalize the known Docker Hub hostname aliases for comparison.

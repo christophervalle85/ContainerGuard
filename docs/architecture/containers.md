@@ -15,7 +15,7 @@ and persistence behavior are the same as in host-based development.
 | `redis` | Redis 8.2 | Coordinate queued work and scheduled retries |
 
 The separate worker image contains Trivy; the API image does not. Both contain
-Python 3.14.7 and the same locked runtime dependencies. Multi-stage builds use
+Python 3.14.11 and the same locked runtime dependencies. Multi-stage builds use
 uv 0.12.21 with `uv sync --locked --no-dev --no-install-project`. Python and uv image artifacts are pinned by digest in the Dockerfiles.
 Trivy is built from checksum-pinned upstream source with a pinned Go builder. PostgreSQL and
 Redis use the release tags in Compose; those tags are not immutable digests.
@@ -209,16 +209,24 @@ Sampled memory maxima were 103.5 MiB API, 274.5 MiB worker, 12.34 MiB Redis, and
 peak measurements or production sizing. The worker limit leaves room for its
 scanner subprocesses, but larger images can need more resources.
 
-The worker ships `0.75.0+cg.2`: Trivy 0.75.0 source commit
-`591e9799316a602e703f0b484f6c6d7b234ec8f3`, rebuilt with Go 1.27.3,
-`golang.org/x/net` 0.60.0 and `github.com/go-jose/go-jose/v4` 4.1.6. CI exports the same Docker build stage for its scanner.
+The worker ships `0.75.0+cg.4`: Trivy 0.75.0 source commit
+`591e9799316a602e703f0b484f6c6d7b234ec8f3`, rebuilt with Go 1.27.5,
+`golang.org/x/net` 0.64.0, `github.com/containerd/containerd/v2` 2.4.2,
+`github.com/go-jose/go-jose/v4` 4.1.6, `github.com/klauspost/compress` 1.20.2 and
+`go.opentelemetry.io/otel` 1.47.0. The OpenTelemetry `sdk`, `sdk/metric`, `trace`,
+`metric` and `log` modules move to 1.47.0 with it.
+CI exports the same Docker build stage for its scanner.
 This small downstream build removes findings in the upstream binary; it must be
-maintained and rechecked when upstream or Go changes. SBOM parsing accepts the
-reviewed original and patched versions, and requires the artifact's reported
-version to match the scan. The frontend runtime updates its TIFF/zlib packages
-during build and is scanned afterward. Rebuilds can therefore change with the
-package repository; every runtime image must pass its current gate.
+maintained and rechecked when upstream or Go changes. New scans accept `0.75.0`,
+`+cg.1` and `+cg.4`. Saved results from the retired `+cg.2` and `+cg.3` builds
+stay readable. The SBOM's reported version must match its scan.
 
-Native ARM64 API/worker builds and worker imports/version checks passed. The full
-isolated runtime exercise used linux/amd64 images on Apple Silicon. Current
-results and evidence limits are in [verification](../development/verification.md).
+Each runtime image updates a named set of Alpine packages during build, and the
+frontend also installs exact Nginx versions. Rebuilds can therefore change with
+the package repository; every runtime image is scanned afterward and must pass
+its current gate.
+
+For the earlier `0.75.0+cg.1` build, native ARM64 API/worker builds and worker
+imports/version checks passed, and the full isolated runtime exercise used
+linux/amd64 images on Apple Silicon. Those results and their limits are in
+[verification](../development/verification.md).

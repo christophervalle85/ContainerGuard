@@ -69,6 +69,7 @@ class Severity(StrEnum):
 class Finding(BaseModel):
     vulnerability_id: str
     package_name: str
+    package_path: str | None
     installed_version: str
     fixed_version: str | None
     severity: Severity

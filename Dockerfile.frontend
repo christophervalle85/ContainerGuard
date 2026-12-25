@@ -9,7 +9,16 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:stable-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS runtime
 USER 0
 # Apply available fixes to the pinned base before returning to the unprivileged user.
-RUN apk upgrade --no-cache brotli-libs curl libcurl libexpat libx11 libxpm tiff zlib
+RUN apk upgrade --no-cache brotli-libs busybox busybox-binsh curl libcrypto3 libcurl libexpat libssl3 libx11 libxml2 libxpm libxslt musl musl-utils ssl_client tiff zlib
+# The base image sets this variable to its own version.
+ENV NGINX_VERSION=1.30.9
+# Nginx and its modules must move together, using only the signed nginx.org repository.
+RUN apk add --no-cache --repositories-file /dev/null --repository https://nginx.org/packages/alpine/v3.24/main \
+    nginx=1.30.9-r1 \
+    nginx-module-geoip=1.30.9-r1 \
+    nginx-module-image-filter=1.30.9-r1 \
+    nginx-module-njs=1.30.9.1.0.2-r1 \
+    nginx-module-xslt=1.30.9-r1
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 USER 101:101

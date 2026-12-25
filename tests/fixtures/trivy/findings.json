@@ -37,6 +37,7 @@
         {
           "VulnerabilityID": "FIXTURE-001",
           "PkgName": "demo-library-a",
+          "PkgPath": "demo/site-packages/METADATA",
           "InstalledVersion": "1.0"
         }
       ]

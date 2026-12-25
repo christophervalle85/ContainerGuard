@@ -9,17 +9,17 @@ DOCKERFILES = dict(
     zip(
         ("api", "worker", "frontend"),
         (
-            "e981f24ea307af6d9363165501c5ac39c9a83bca5830d70041f6405f8e2e48e7",
-            "80486fb2e1fc0fec745bf160fd64b7a84a40caa6abf419c44b7951120bd26597",
-            "7de9990fb674f428dab3a2b29b99ec509d45e6528766d7b41bffb56799a05980",
+            "b38c45c81a3110fdabdc0559397a315a48ed10cc2c4f46fc45b2c672de2ad6d7",
+            "ed70f8c800e7ce443ed17011b8bb721dffe272e028b110eec4b1b47ab6775613",
+            "6a9281703384e5a435dd47da4456e0be3696fd41158dabe2332db555b35c573c",
         ),
         strict=True,
     )
 )
 PYTHON = (
     "python",
-    "3.14.7-alpine",
-    "9e9fde4d32eedce0b661d9ab91e826b62dddf28e928c230ec55f1866cac66b01",
+    "3.14.11-alpine3.24",
+    "648478d95d4e8bc6962522ad90027fbef3ffce2cfe17f964138dfab8f2c5b6c7",
 )
 UV = (
     "ghcr.io/astral-sh/uv",
@@ -28,8 +28,8 @@ UV = (
 )
 GO = (
     "golang",
-    "1.27.3-alpine",
-    "d200d2dd76b03a99b52651fd1325aff7dcd35422c35c01bac56571b0507f3deb",
+    "1.27.5-alpine",
+    "8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa",
 )
 NODE = (
     "node",
@@ -49,8 +49,9 @@ HTTP = (
 BASE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 PY_ENV = {
     "PATH=/usr/local/bin:" + BASE_PATH,
-    "PYTHON_VERSION=3.14.7",
-    "PYTHON_SHA256=3b48dac8fb59f62eaa67ac83c1eb12bda1b7a08406dd286e252c11a66be27f81",
+    "LANG=C.UTF-8",
+    "PYTHON_VERSION=3.14.11",
+    "PYTHON_SHA256=700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335",
     "UV_PYTHON_DOWNLOADS=never",
     "UV_LINK_MODE=copy",
     "PYTHONDONTWRITEBYTECODE=1",
@@ -59,7 +60,7 @@ PY_ENV = {
 }
 GO_ENV = {
     "PATH=/go/bin:/usr/local/go/bin:" + BASE_PATH,
-    "GOLANG_VERSION=1.27.3",
+    "GOLANG_VERSION=1.27.5",
     "GOTOOLCHAIN=local",
     "GOPATH=/go",
     "TARGETARCH=amd64",
@@ -144,7 +145,9 @@ def metadata(document, service):
         if has_image(document, NGINX):
             env |= {
                 "PATH=" + BASE_PATH,
+                # The base image sets the first; the Dockerfile then sets the second.
                 "NGINX_VERSION=1.30.6",
+                "NGINX_VERSION=1.30.9",
                 "PKG_RELEASE=1",
                 "DYNPKG_RELEASE=1",
                 "NJS_VERSION=1.0.2",

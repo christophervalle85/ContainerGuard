@@ -44,15 +44,18 @@ history ordering and the image foreign key.
 ### Finding
 
 UUID primary key and non-null Scan foreign key, vulnerability ID, package name,
-package type, target/path, installed version, nullable fixed version, severity,
-and title. Index the scan association and scan/severity lookup. Preserve UNKNOWN
-severity and null fixed versions.
+package type, target, nullable package path, installed version, nullable fixed
+version, severity, and title. Index the scan association and scan/severity lookup.
+Preserve UNKNOWN severity and null fixed versions.
 
-A finding identifies an occurrence, not just a CVE. Within one scan, enforce
-uniqueness across vulnerability ID, package name/type, target/path, and installed
-version. Occurrence-key fields are non-null; mock package type/target values are
-explicitly fictional. The same vulnerability may appear for multiple packages
-or targets. Deleting a scan may cascade its findings; deleting a referenced
+A finding identifies an occurrence, not just a CVE. Its position in the scanner
+report identifies it within one scan, and the pair is unique. Package details are
+not a key: an image can hold the same package and version more than once, and
+system packages have no file path to tell the copies apart. Every reported
+occurrence is saved and counted. The package path is null when the scanner gives
+none and for scans saved before the column existed. Mock package type/target
+values are explicitly fictional. The same vulnerability may appear for multiple
+packages, paths, or targets. Deleting a scan may cascade its findings; deleting a referenced
 image is restricted so historical scan associations are not silently lost.
 
 ### Artifacts and policies

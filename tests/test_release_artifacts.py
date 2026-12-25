@@ -10,6 +10,7 @@ from scripts.releases.artifacts import (
     validate_handoff,
     write_handoff,
 )
+from scripts.releases.checks import seal_evidence
 from scripts.releases.identity import SOURCE
 
 COMMIT = "a" * 40
@@ -117,12 +118,7 @@ def test_symlink_is_not_followed_and_device_is_rejected(tmp_path):
 
 
 def test_handoff_rejects_changed_archive_and_unknown_fields(tmp_path):
-    images = {
-        service: inspect_image_archive(
-            image_archive(tmp_path / f"{service}.tar", service)
-        )
-        for service in ("api", "worker", "frontend")
-    }
+    images = release_images(tmp_path)
     prepare_evidence(tmp_path, images)
     manifest = write_handoff(images, tmp_path, version="v1.0.0", commit=COMMIT)
     document = json.loads(manifest.read_text())
@@ -238,7 +234,16 @@ def test_file_and_member_limits_and_sparse_rejection(tmp_path, monkeypatch):
         inspect_image_archive(path)
 
 
-def prepare_evidence(directory, images):
+def release_images(directory):
+    return {
+        service: inspect_image_archive(
+            image_archive(directory / f"{service}.tar", service)
+        )
+        for service in ("api", "worker", "frontend")
+    }
+
+
+def prepare_evidence(directory, images, scanner_version="0.75.0+cg.4"):
     from datetime import UTC, datetime
 
     from scripts.security_gate import evaluate_report
@@ -271,7 +276,7 @@ def prepare_evidence(directory, images):
             now=datetime.now(UTC),
         )
         (output / "summary.json").write_text(json.dumps(summary))
-        (output / "scanner.json").write_text(json.dumps({"Version": "0.75.0+cg.2"}))
+        (output / "scanner.json").write_text(json.dumps({"Version": scanner_version}))
         (directory / (service + "-disclosure.json")).write_text(
             json.dumps(
                 {
@@ -284,6 +289,23 @@ def prepare_evidence(directory, images):
                 }
             )
         )
+
+
+@pytest.mark.parametrize("version", ["0.75.0", "0.75.0+cg.1", "0.75.0+cg.4"])
+def test_release_evidence_accepts_reviewed_scanner_versions(tmp_path, version):
+    images = release_images(tmp_path)
+    prepare_evidence(tmp_path, images, version)
+    assert seal_evidence(tmp_path, images)
+
+
+@pytest.mark.parametrize(
+    "version", ["0.74.0", "0.75.0+cg.2", "0.75.0+cg.3", "0.75.0+cg.5", "", None]
+)
+def test_release_evidence_rejects_unlisted_scanner_version(tmp_path, version):
+    images = release_images(tmp_path)
+    prepare_evidence(tmp_path, images, version)
+    with pytest.raises(ValueError, match="vulnerability evidence did not pass"):
+        seal_evidence(tmp_path, images)
 
 
 def test_file_json_reader_bounds_reads_and_rejects_links(tmp_path, monkeypatch):

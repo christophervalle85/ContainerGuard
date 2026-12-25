@@ -1,5 +1,8 @@
 import json
 import os
+import re
+import shlex
+from itertools import takewhile
 from pathlib import Path
 
 import pytest
@@ -953,8 +956,8 @@ def test_synthetic_native_public_exec_env_is_bounded_to_verified_service(tmp_pat
                             "meta": {
                                 "env": [
                                     "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                                    "PYTHON_VERSION=3.14.7",
-                                    "PYTHON_SHA256=3b48dac8fb59f62eaa67ac83c1eb12bda1b7a08406dd286e252c11a66be27f81",
+                                    "PYTHON_VERSION=3.14.11",
+                                    "PYTHON_SHA256=700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335",
                                 ]
                             },
                             "mounts": [
@@ -995,6 +998,158 @@ def test_synthetic_native_public_exec_env_is_bounded_to_verified_service(tmp_pat
         service="api",
         commit=context["commit"],
     )
+
+
+BASE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# What each pinned base image sets, by digest. A new base has no entry, so its own
+# values have to be read from the image and reviewed.
+BASE_ENVIRONMENTS = {
+    "648478d95d4e8bc6962522ad90027fbef3ffce2cfe17f964138dfab8f2c5b6c7": {
+        "PATH": "/usr/local/bin:" + BASE_PATH,
+        "LANG": "C.UTF-8",
+        "PYTHON_VERSION": "3.14.11",
+        "PYTHON_SHA256": (
+            "700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335"
+        ),
+    },
+    "8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa": {
+        "PATH": "/go/bin:/usr/local/go/bin:" + BASE_PATH,
+        "GOLANG_VERSION": "1.27.5",
+        "GOTOOLCHAIN": "local",
+        "GOPATH": "/go",
+    },
+    "ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1": {
+        "PATH": BASE_PATH,
+        "NODE_VERSION": "24.21.0",
+        "YARN_VERSION": "1.22.22",
+    },
+    "f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03": {
+        "PATH": BASE_PATH,
+        "NGINX_VERSION": "1.30.6",
+        "PKG_RELEASE": "1",
+        "DYNPKG_RELEASE": "1",
+        "NJS_VERSION": "1.0.2",
+        "NJS_RELEASE": "1",
+    },
+}
+
+
+def build_inputs(dockerfile):
+    """Read the materials and RUN steps that the build evidence would record."""
+    materials, steps, arguments, stages, current = [], [], {}, {"scratch"}, None
+
+    def pinned(image):
+        match = re.fullmatch(r"([a-z0-9./-]+:[\w.-]+)@sha256:([0-9a-f]{64})", image)
+        assert match, "unpinned image: " + image
+        name, digest = match[1].replace(":", "@"), match[2]
+        uri = f"pkg:docker/{name}?digest=sha256:{digest}&platform=linux%2Famd64"
+        materials.append({"uri": uri, "digest": {"sha256": digest}})
+        return digest
+
+    lines = re.sub(r"\\\n", " ", dockerfile.read_text()).splitlines()
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            directive = re.match(r"\s*#\s*(syntax|escape|check)\s*=", line, re.I)
+            assert not directive, "unreviewed parser directive"
+            continue
+        instruction, *words = line.split()
+        flags = list(takewhile(lambda word: word.startswith("--"), words))
+        if instruction == "ARG" and current is None:
+            name, _, value = words[0].partition("=")
+            arguments["${" + name + "}"] = value
+        elif instruction == "ARG":
+            assert words == ["TARGETARCH"], "unreviewed build argument"
+            current["TARGETARCH"] = "amd64"
+        elif instruction == "FROM":
+            image, *alias = [word for word in words if word not in flags]
+            image = arguments.get(image, image)
+            current = {}
+            if image != "scratch":
+                current.update(BASE_ENVIRONMENTS.get(pinned(image), {}))
+            stages.update(alias[1:])
+        elif instruction == "ENV":
+            for assignment in shlex.split(" ".join(words)):
+                name, separator, value = assignment.partition("=")
+                assert separator, "unsupported ENV form"
+                current[name] = value.replace("$PATH", current.get("PATH", ""))
+        elif instruction == "RUN":
+            assert "PATH" in current, "unreviewed base image"
+            cache = "--mount=type=cache,target="
+            targets = [flag.removeprefix(cache) for flag in flags]
+            assert all(
+                flag.startswith(cache) and "," not in target
+                for flag, target in zip(flags, targets, strict=True)
+            ), "unreviewed RUN option"
+            mounts = [
+                {
+                    "dest": target,
+                    "input": -1,
+                    "output": -1,
+                    "mountType": 3,
+                    "cacheOpt": {"ID": "/" + target},
+                }
+                for target in targets
+            ]
+            env = [f"{name}={value}" for name, value in current.items()]
+            steps.append({"meta": {"env": env}, "mounts": mounts})
+        elif instruction == "ADD":
+            checksum = flags[0].removeprefix("--checksum=sha256:")
+            assert len(flags) == 1 and re.fullmatch(r"[0-9a-f]{64}", checksum)
+            materials.append({"uri": words[1], "digest": {"sha256": checksum}})
+        elif instruction == "COPY":
+            for flag in flags:
+                source = flag.removeprefix("--from=")
+                if source != flag and source not in stages:
+                    pinned(source)
+        else:
+            assert instruction in {"WORKDIR", "USER", "EXPOSE", "CMD"}, instruction
+    return materials, steps
+
+
+@pytest.mark.parametrize("service", ["api", "worker", "frontend"])
+def test_release_evidence_accepts_the_current_dockerfile_inputs(tmp_path, service):
+    from tests.test_supply_chain_provenance import case
+
+    context, native, _, _ = case(tmp_path)
+    definition = native["buildDefinition"]
+    dockerfile = Path(__file__).resolve().parents[1] / ("Dockerfile." + service)
+    definition["externalParameters"]["configSource"]["path"] = dockerfile.name
+    materials, steps = build_inputs(dockerfile)
+    assert materials and steps
+    for material in materials:
+        if material not in definition["resolvedDependencies"]:
+            definition["resolvedDependencies"].append(material)
+    source = "https://github.com/christophervalle85/ContainerGuard"
+
+    def audit():
+        definition["internalParameters"]["buildConfig"] = {
+            "llbDefinition": [{"op": {"Op": {"exec": step}}} for step in steps]
+        }
+        return evidence.privacy_categories(
+            native,
+            allowed_source_urls=frozenset({source, source + "#" + context["commit"]}),
+            role="native",
+            service=service,
+            commit=context["commit"],
+        )
+
+    assert audit() == set()
+    # A base image's version variable must agree with its tag.
+    for variable, image in (("PYTHON_VERSION", "python"), ("GOLANG_VERSION", "golang")):
+        used = {v for s in steps for v in s["meta"]["env"] if v.startswith(variable)}
+        tags = {
+            m["uri"].partition("@")[2].partition("-")[0]
+            for m in materials
+            if m["uri"].startswith(f"pkg:docker/{image}@")
+        }
+        assert used == {f"{variable}={tag}" for tag in tags}
+    # A version outside the reviewed list still blocks the release.
+    for step in steps:
+        for position, value in enumerate(step["meta"]["env"]):
+            if "_VERSION=" in value:
+                step["meta"]["env"][position] = value + "1"
+                assert audit() == {"runtime-environment"}
+                step["meta"]["env"][position] = value
 
 
 def test_synthetic_public_metadata_rejects_misplaced_and_conflicting_values(tmp_path):
@@ -1097,7 +1252,7 @@ def test_real_detector_scans_native_even_with_reviewed_metadata(tmp_path, monkey
         )
     native["buildDefinition"]["internalParameters"]["buildConfig"] = {
         "llbDefinition": [
-            {"op": {"Op": {"exec": {"meta": {"env": ["PYTHON_VERSION=3.14.7"]}}}}}
+            {"op": {"Op": {"exec": {"meta": {"env": ["PYTHON_VERSION=3.14.11"]}}}}}
         ]
     }
     path = document(tmp_path, native)

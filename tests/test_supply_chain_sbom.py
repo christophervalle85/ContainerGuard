@@ -26,7 +26,7 @@ def document():
                         "type": "application",
                         "group": "aquasecurity",
                         "name": "trivy",
-                        "version": "0.75.0+cg.2",
+                        "version": "0.75.0+cg.4",
                     }
                 ]
             },
@@ -166,7 +166,7 @@ def test_current_release_rejects_historical_scanner_output():
 
     from scripts.releases.supply_chain import evidence
 
-    assert sbom.SCANNER_VERSION == "0.75.0+cg.2"
+    assert sbom.SCANNER_VERSION == "0.75.0+cg.4"
     path = Path(__file__).parent / "fixtures/releases/trivy-0.75.0-cg.1.cdx17.json"
     with pytest.raises(ValueError, match="SBOM"):
         sbom.validate(evidence.read_document(path, kind="sbom"))
