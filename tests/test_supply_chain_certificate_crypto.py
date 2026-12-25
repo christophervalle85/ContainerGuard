@@ -13,8 +13,8 @@ pytestmark = pytest.mark.skipif(
     reason="controlled Cosign fixture is opt-in",
 )
 IMAGE = (
-    "golang:1.27.2-alpine@sha256:"
-    "f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d"
+    "golang:1.27.5-alpine@sha256:"
+    "8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa"
 )
 SHA = "4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71"
 
