@@ -96,7 +96,8 @@ path with the pinned tools in an isolated local fixture and registry. This probe
 must preserve manifest identity, expose usable native source provenance and avoid
 rebuilding. If it cannot meet those requirements, revise this design before
 changing the production release path. A tool-version mismatch is not permission
-to synthesize missing evidence or weaken identity checks.
+to synthesize missing evidence or weaken identity checks. The hosted run described
+under [Capture feasibility review](#capture-feasibility-review) met these requirements.
 
 ## Release-image SBOMs
 
@@ -114,8 +115,9 @@ Use bounded files and strict JSON parsing: maximum 16 MiB per SBOM, 4 MiB per na
 provenance/build record, 24 MiB per signed verification response and 256 MiB combined
 release evidence. Apply limits before allocation; reject duplicate keys, symlinks,
 unsafe filenames and unknown evidence fields. Keep existing image archive limits.
-The implementation must pin the supported tool/predicate/schema versions and
-validate them with real fixtures before freezing command interfaces.
+Pin the supported tool, predicate and schema versions, and validate them with real
+fixtures. `security/release-tools.json` and `security/tools.json` hold the tool
+versions.
 
 Extend the candidate handoff with hashes, sizes, schema versions and image
 associations for every SBOM and provenance file. Revalidate them before upload,
@@ -255,8 +257,8 @@ until a separate person actually performs it.
 
 Keep this architecture in `docs/architecture/supply-chain.md`, operator
 instructions in `docs/releases.md` and observed evidence in
-`docs/development/verification.md`. Do not commit execution logs, local
-credentials or raw rejected disclosure reports.
+`docs/development/verification.md`.
+Do not commit execution logs, local credentials or raw rejected disclosure reports.
 
 This work adds no cloud deployment, ARM64 release qualification, multi-tenant
 accounts, automatic interrupted-job recovery or admission controller. It makes no
@@ -269,9 +271,8 @@ release workflow, GitHub, the selected build tools and Sigstore's trust services
 The first implementation review found that the pinned BuildKit/Buildx minimal
 v0.2 metadata path cannot supply the required native target-platform field.
 BuildKit filters the frontend `platform` argument; conversion to v0.2 retains
-builder platform but drops target platform. These are different identities.
-The probe therefore remains ineligible for production integration. Its unit
-tests are not a successful native Linux transport demonstration.
+builder platform but drops target platform. These are different identities, so
+that version of the probe could not support production integration.
 
 **Correction:** capture BuildKit's native SLSA v1 history predicate from the exact
 build reference, before Buildx's v0.2 metadata conversion. Use that v1 predicate
@@ -289,14 +290,22 @@ and native invocation ID are separate builder identifiers: retain both and bind
 them through the exact history record, attachment digest and checked output;
 do not require them to be equal. Missing or
 ambiguous attachments, another build's predicate, conflicting source materials,
-wrong target platform or unequal output digests fail closed. The exact history
-retrieval/association must be proven on Linux before any production integration.
+wrong target platform or unequal output digests fail closed. Production
+integration required proving the exact history retrieval and association on Linux.
+
+The corrected probe passed on a hosted Linux/amd64 runner on October 18, 2026,
+with the tools pinned at the time. It built one small test image once from a local Git source,
+captured its native SLSA v1 provenance by exact build reference, and copied the
+image to a temporary local registry with its manifest digest unchanged. The
+unmodified evidence also passed the disclosure check. The run did not build the
+application images, publish to GHCR or sign anything, so it does not qualify a
+signed release.
 
 This changes provenance capture and the expected predicate type to
 `https://slsa.dev/provenance/v1`. It does not change the image bytes, rebuild
 policy, keyless signing identity, disclosure requirements or resource limits.
 The corresponding validators, tests and operator examples use this contract
-together. No signed release or successful history capture is claimed.
+together. No signed release is claimed.
 
 Evidence: [BuildKit's separate native target/builder fields](https://github.com/moby/buildkit/blob/v0.34.0/solver/llbsolver/provenance/types/types.go),
 [Buildx's conversion](https://github.com/docker/buildx/blob/v0.38.0/build/provenance.go),
