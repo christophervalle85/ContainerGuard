@@ -13,7 +13,10 @@ from tests.test_security_gate import ROOT, report
     [
         ("clean", 0),
         ("patched", 0),
+        ("patched_current", 0),
         ("wrong_version", 2),
+        ("retired_version", 2),
+        ("unreviewed_version", 2),
         ("blocked", 1),
         ("failed", 2),
         ("absent", 2),
@@ -40,11 +43,13 @@ def test_runner_never_passes_unusable_scan(tmp_path, mode, expected):
                 "Type": "npm",
             }
         )
-    version = (
-        "0.75.0+cg.1"
-        if mode == "patched"
-        else ("0.74.0" if mode == "wrong_version" else "0.75.0")
-    )
+    version = {
+        "patched": "0.75.0+cg.1",
+        "patched_current": "0.75.0+cg.3",
+        "wrong_version": "0.74.0",
+        "retired_version": "0.75.0+cg.2",
+        "unreviewed_version": "0.75.0+cg.4",
+    }.get(mode, "0.75.0")
     scanner = tmp_path / "trivy"
     scanner.write_text(
         "#!/usr/bin/env python3\n"

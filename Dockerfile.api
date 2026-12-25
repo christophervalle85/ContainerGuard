@@ -18,6 +18,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 WORKDIR /app
 
+# Apply available fixes to the pinned base.
+RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 musl musl-utils sqlite-libs ssl_client zlib
+
 RUN python -m pip uninstall --yes pip \
     && addgroup -g 10001 app \
     && adduser -D -u 10001 -G app -s /sbin/nologin app
