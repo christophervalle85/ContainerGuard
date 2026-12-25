@@ -33,14 +33,13 @@ end-to-end tour.
 
 ## Versioned images
 
-ContainerGuard v0.1.0 is available as separate API, worker and dashboard images on
-GHCR. A fresh installation using the published linux/amd64 images passed anonymous
-pulls, a real scan, SBOM integrity checks, policy evaluation and persistence after
-recreation. A future signed release uses the schema-2 verification procedure in
-the release guide; no signed release has yet been qualified.
+There is no packaged release to install at the moment, so build from source with the
+setup below. The installation files for the first release, v0.1.0, are no longer
+available, and its images on GHCR do not include later updates.
 
-Follow the [release guide](docs/releases.md) to run it without building source, or
-use the source setup below for development. This release is not signed and has no release-image SBOM or verified provenance.
+Future releases will be signed. The [release guide](docs/releases.md) explains how to
+verify one and run it without building source; no signed release has been published
+yet.
 
 ## Run it locally
 

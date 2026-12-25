@@ -283,13 +283,13 @@ a partially published version. No second developer has independently tried setup
 
 ## Published-release verification
 
-ContainerGuard v0.1.0 was published on October 12, 2026, at 05:05:10 UTC. It
-identifies source commit `b8a0e05a4313a7159d061e8aa240ffe8dff3aae3`. The release
-workflow passed quality checks, the complete candidate exercise, exact-image
-publication and draft creation. Its first attempt stopped before backend tests
-because the public registry refused a PostgreSQL pull with a data-limit error.
-Retrying the failed jobs succeeded without changing the tag, source or gate
-thresholds.
+ContainerGuard v0.1.0 was published on October 12, 2026, at 05:05:10 UTC.
+The results below were observed at the time. The release page, its two files and
+the source commit are no longer public. The release workflow passed quality
+checks, the complete candidate exercise, exact-image publication and draft
+creation. Its first attempt stopped before backend tests because the public
+registry refused a PostgreSQL pull with a data-limit error. Retrying the failed
+jobs succeeded without changing the tag, source or gate thresholds.
 
 Published application images:
 

@@ -1,12 +1,11 @@
 # Running a release
 
-ContainerGuard v0.1.0 is published. Anonymous image pulls and a fresh installation
-without rebuilding source passed a real scan, SBOM integrity checks, policy
-evaluation and persistence after application recreation. See the [verification
-record](development/verification.md#published-release-verification) for the source
-commit, image digests and observed results. This release is not signed and has no
-release-image SBOM or verified build provenance. Its installation and verification
-instructions use schema 1.
+No release is available to install at the moment. The installation files for the first
+release, v0.1.0, are no longer available, and its images on GHCR do not include later
+updates. Until the first signed release is published, build from source with the
+[local setup](../README.md#run-it-locally). The [verification
+record](development/verification.md#published-release-verification) keeps the results
+observed for v0.1.0.
 
 For a signed schema-2 release, `verify-release` reports an indeterminate verifier
 result when it cannot determine whether verification failed because of a trust
@@ -15,7 +14,7 @@ in either case; the command exits nonzero.
 
 A release contains separate API, worker and dashboard images. You run them locally
 with PostgreSQL and Redis; publishing the images does not host the application.
-The first release targets `linux/amd64`. Docker Desktop on Apple Silicon needs
+Release images target `linux/amd64`. Docker Desktop on Apple Silicon needs
 amd64 emulation, so startup and scans can take longer than native builds.
 
 ## Verify a future signed release before installation
@@ -25,8 +24,8 @@ is published and its exact version and full 40-character source commit have been
 independently established from a trusted review. Do not obtain either expectation
 from `release.json`, `verification.json`, or other downloaded evidence. Run from
 an independently reviewed checkout of that source on Linux/amd64, with Python and
-the project's locked dependencies installed. The signed verifier rejects schema 1;
-use the separate unsigned v0.1.0 instructions below for that release.
+the project's locked dependencies installed. The signed verifier rejects the
+unsigned schema 1 format that v0.1.0 used.
 
 Install the pinned Linux/amd64 Cosign 3.1.3 from the reviewed checkout's
 `security/release-tools.json`. The checksum is
@@ -138,15 +137,13 @@ source and signing metadata are public. Signatures do not prove absence of defec
 compromise, or vulnerabilities; LOW/MEDIUM/UNKNOWN findings remain possible.
 After successful verification, change into the new output directory and use its
 generated `compose.release.yaml` with the runtime configuration and startup steps
-below. Skip the unsigned release download step.
+below.
 
-## Install unsigned v0.1.0 without rebuilding
+## Start a verified release without rebuilding
 
-Download `release.json` and `compose.release.yaml` from the same
-[GitHub Release](https://github.com/christophervalle85/ContainerGuard/releases).
-Keep them in a new directory, separate from a development checkout. The Compose
-file uses the exact image digests listed in the manifest, including the API image
-used for migrations. It has no build instructions.
+Work in the verified output directory, separate from a development checkout. The
+Compose file uses the exact image digests listed in the manifest, including the API
+image used for migrations. It has no build instructions.
 
 Generate a local database password and keep the configuration private:
 
@@ -230,19 +227,11 @@ compatibility and restore a suitable backup when necessary.
 5. New GHCR packages may be private. Review the checked contents, then intentionally
    make the three ContainerGuard packages public in GitHub's package settings.
    Verify anonymous access before announcing the release.
-6. For v0.1.0 only, from the release source checkout, run the published-image verification below. For a future schema-2 release use the signed verification procedure above instead.
-   It uses empty Docker auth, exact manifest digests, random localhost ports and
-   a fresh `containerguard-release-verify-*` project. It verifies a real scan,
-   findings, SBOM integrity, policy decisions, duplicate evaluation identity and
-   persistence after application recreation, then removes only its own volumes.
+6. Verify the published images with `verify-release --exercise`, following the signed
+   verification procedure above. The exercise runs an isolated full-stack check and
+   removes only its own resources.
 7. Record the actual tag, source SHA, three registry digests, CI links and verification
    result. Only then publish the GitHub Release through its draft page.
-
-```sh
-python3 -m scripts.releases verify-published \
-  --manifest /path/to/release.json \
-  --output-dir /tmp/containerguard-published-verification
-```
 
 A version tag is the workflow's publication trigger. The publisher and notes jobs
 have separate credentials; PR/build jobs receive no package-write access. Image

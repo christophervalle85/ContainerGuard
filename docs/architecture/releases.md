@@ -1,7 +1,8 @@
 # Versioned releases
 
-Status: implemented and exercised by the public v0.1.0 release. Anonymous pulls
-and fresh-installation verification passed; see the
+Status: implemented and exercised by the first release, v0.1.0, in October 2026.
+Anonymous pulls and fresh-installation verification passed at the time, but its
+installation files are no longer available; see the
 [verification record](../development/verification.md#published-release-verification).
 The schema-2 signing and verification path is implemented locally; a real signed release remains unqualified.
 
@@ -21,7 +22,7 @@ Running that release on Apple Silicon requires Docker's amd64 emulation. Native
 ARM64 runtime builds have been exercised previously, but that does not qualify an
 ARM64 published release. Additional platforms require their own release checks.
 
-The v0.1.0 release does not claim signing, release-image SBOM distribution, or provenance verification. Existing
+The v0.1.0 release did not claim signing, release-image SBOM distribution, or provenance verification. Existing
 SBOM downloads describe submitted scan targets, not ContainerGuard release images.
 
 ## Approach

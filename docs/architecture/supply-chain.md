@@ -1,6 +1,6 @@
 # Release supply-chain security
 
-Status: local implementation and review complete; live tagged-release qualification pending. The published v0.1.0 release has no signatures, release-image
+Status: local implementation and review complete; live tagged-release qualification pending. The first release, v0.1.0, had no signatures, release-image
 SBOMs or verified build provenance. This design applies to a future release;
 it does not change v0.1.0 or claim that the proposed checks already pass.
 
@@ -204,12 +204,12 @@ review the trust policy instead of accepting a repository-wide identity wildcard
 The expected identity/issuer are trusted constants, never learned from downloaded
 release.json or from a certificate whose trust has not been verified.
 
-Provide a reusable verify-release command and documented direct Cosign equivalents.
-Verify all three services before starting any containers. Only verified input may
-produce the installation Compose file. Preserve legacy schema-1 handling for
-v0.1.0 in its existing explicit unsigned installation path; the signed-release
-command must reject it, not fall back to unsigned execution. Use a new versioned
-manifest/evidence schema for signed releases with separate strict validators.
+Provide a reusable verify-release command and documented direct Cosign
+equivalents. Verify all three services before starting any containers. Only
+verified input may produce the installation Compose file. Keep the legacy schema-1
+readers separate; the signed-release command must reject that format, not fall
+back to unsigned execution. Use a new versioned manifest/evidence schema for
+signed releases with separate strict validators.
 
 A network error, absent signature, malformed predicate, unsupported schema,
 changed source, mismatched SBOM, wrong signer or issuer returns nonzero and stops
