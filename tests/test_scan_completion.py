@@ -19,7 +19,9 @@ from tests.database_support import isolated_repository_engine
 
 DIGEST = "sha256:" + "a" * 64
 PINNED = f"docker.io/library/alpine@{DIGEST}"
-METADATA = ParsedScanMetadata(PINNED, DIGEST, "linux/amd64", "0.75.0")
+METADATA = ParsedScanMetadata(
+    PINNED, DIGEST, "linux/amd64", "0.75.0", 3, None, None, False
+)
 SUBMISSION = ScanSubmission(image_reference="docker.io/library/alpine:3.20")
 
 

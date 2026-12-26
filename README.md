@@ -148,9 +148,9 @@ Compose serves its separately built dashboard on port 8080; host edits need a
 frontend rebuild to appear there. The [dashboard guide](frontend/README.md)
 covers configuration, screen behavior, browser tests, and troubleshooting.
 
-Scan details check unfinished work three seconds after each successful response,
-stop on an error or after ten minutes, and pause while the tab is hidden.
-Reloading reads the existing scan and starts another observation window; it
+The scan page checks an unfinished scan by itself, every three seconds at first
+and less often later, until it completes or fails. It keeps trying after an
+error and pauses while the tab is hidden. Reloading reads the existing scan; it
 neither submits a job nor cancels one. If a POST response is lost, check saved
 history before submitting again: the original request may have succeeded.
 
@@ -192,8 +192,9 @@ endpoint, click **Try it out**, fill in the request, and click **Execute**.
 | GET | `/health` | Check that the API responds |
 | POST | `/api/v1/scans` | Queue a real image scan |
 | GET | `/api/v1/scans` | Browse scan history, newest submissions first |
-| GET | `/api/v1/scans/{scan_id}` | Retrieve one scan |
-| GET | `/api/v1/scans/{scan_id}/findings` | Browse or filter saved findings |
+| GET | `/api/v1/scans/{scan_id}` | Retrieve one scan, its evidence and severity counts |
+| GET | `/api/v1/scans/{scan_id}/packages` | Browse vulnerable packages, most severe first |
+| GET | `/api/v1/scans/{scan_id}/findings` | Browse, filter or sort saved findings |
 | GET | `/api/v1/scans/{scan_id}/sbom/metadata` | Check SBOM availability and identity |
 | GET | `/api/v1/scans/{scan_id}/sbom` | Download the saved SBOM |
 | POST | `/api/v1/policies` | Create a named policy and its first version |
@@ -228,7 +229,7 @@ for system packages, and for scans saved before the field was added. Try
 local demonstration; counts can change as the scanner database updates.
 
 History and findings accept `limit` (default 20, from 1 to 100) and `offset`
-(default 0, zero or greater). Both return `items`, `total`, `limit`, and `offset`.
+(default 0, up to 2,147,483,647). Both return `items`, `total`, `limit`, and `offset`.
 An offset past the last record returns an empty page.
 
 For example, with your generated ID:
@@ -242,6 +243,67 @@ The optional severity filter accepts `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or
 `UNKNOWN`. Filtering happens before pagination, and `total` counts matching
 findings. An empty filtered page can mean there are no findings at that severity.
 Check the scan status to distinguish a pending or failed attempt from a completed one.
+
+Findings also accept:
+
+- `has_fix`: `true` for findings with a fixed version, `false` for those without.
+- `package_type`, `package_name` and `installed_version`: exact matches, up to 1,024
+  characters each. Use all three to open one package from the packages endpoint.
+- `sort`: `report` (default) keeps the scanner's order. `severity` puts the most
+  severe first, then findings with a fix, then orders by vulnerability ID.
+
+`reference_url` is the advisory page the scanner names for a finding. Only an https
+link is kept. It is `null` when there was no usable link, and for scans saved before
+the field was added.
+
+### Read a scan's evidence
+
+A scan's details include:
+
+- `vulnerabilities`: the total, how many have a fix, and a count for each severity.
+  It is `null` until the scan completes.
+- `package_count`: how many packages Trivy recognised. `0` means there was nothing to
+  check, which is not the same as a clean result. `null` means it was not recorded.
+- `operating_system`: `family`, `version` and `support_ended`. `support_ended: true`
+  means the release no longer gets security updates, so newer vulnerabilities may be
+  missing from the findings. `false` only means Trivy did not report that. The whole
+  object is `null` when this was not recorded, as for older scans.
+- `failure_code`: why the last attempt failed, or `null`. A scan that is queued again
+  for an automatic retry keeps the code of the attempt that failed.
+
+| Failure code | Meaning |
+| --- | --- |
+| `image_not_found` | The image or tag does not exist, or is not public |
+| `registry_rate_limited` | Docker Hub is limiting requests |
+| `registry_unavailable` | Docker Hub could not be reached or gave no usable answer |
+| `image_unsupported` | The tag has no `linux/amd64` image in a format that can be scanned. This includes tags that hold a single image instead of an index |
+| `scanner_timeout` | The scan took too long |
+| `scanner_unavailable` | Trivy could not be started |
+| `scanner_failed` | Trivy reported an error |
+| `output_limit` | The result was larger than the limit |
+| `invalid_report` | The result could not be used |
+| `persistence_failed` | The result could not be saved |
+| `enqueue_failed` | The scan could not be added to the queue |
+| `resolution_failed` | The image could not be resolved. Used only on scans saved before the first four codes |
+
+### Browse vulnerable packages
+
+The packages endpoint groups findings by package type, name and installed version.
+Copies in different places share a group, and `locations` lists their paths. It accepts
+`severity`, `has_fix`, `limit` and `offset`:
+
+```text
+GET /api/v1/scans/{scan_id}/packages?severity=CRITICAL&has_fix=true
+```
+
+Filters apply to findings: a package is listed while at least one of its findings
+matches, and its numbers count only those. `total` counts the matching packages.
+`fix_versions` lists every fixed version among them. `fixed_version` is set only when
+there is exactly one, because the API does not decide which of several is the newest.
+Packages with the most critical findings come first, then high, medium, low and unknown.
+
+`facets` holds counts for the filters. Its severity counts and `total` follow
+`has_fix` but not `severity`; its `with_fix` follows `severity` but not `has_fix`.
 
 ## Download an SBOM
 
@@ -326,11 +388,40 @@ vulnerability rules to pass. Corrupted stored evidence produces an `error`
 outcome instead of a policy rejection. Failed, unfinished, and fictional scans
 cannot be evaluated as real evidence.
 
-A successful evaluation request returns HTTP 200 with outcome `passed`, `failed`,
-or `error`. `failed` means the image did not meet the rules; the request itself
-worked. Repeating POST for the same scan and version returns the original saved
-evaluation, including its ID and timestamp. GET on the evaluations endpoint
-retrieves that history without creating a decision.
+A successful evaluation request returns HTTP 200 with one of these outcomes:
+
+- `passed`: every rule passed.
+- `failed`: the image did not meet the rules; the request itself worked.
+- `nothing_to_check`: Trivy recognised no packages, so no rule was applied.
+- `error`: the saved evidence could not be used. This includes a scan with no findings
+  whose package count was not recorded; scan the image again.
+
+Repeating POST for the same scan and version returns the original saved evaluation,
+including its ID and timestamp. `evaluator_version` records which edition of these
+rules made a decision. After an update that raises it, checking again saves a new
+decision and leaves the old one unchanged. Version 2 added `nothing_to_check`; under
+version 1 an image without packages could pass. Until such an image is checked again,
+its older result can still be `passed` and `current`, so when a scan's `package_count`
+is `0`, ignore a `passed` result with `evaluator_version` 1.
+
+GET on the evaluations endpoint retrieves that history without creating a decision.
+`current` marks one decision for each policy: the one for the highest policy version
+checked, made by the newest evaluator. `latest_policy_version_id` and
+`latest_version_number` give the policy's newest version, checked or not. When
+`latest_version_number` is higher than `version_number`, the policy has changed since
+the version that was checked. These three are worked out on each read, so they can
+change while the saved decision stays the same.
+
+The default `sort=newest` lists the latest first. `sort=leading` lists current
+decisions first, newest first within each of these groups, then the ones that are no
+longer current:
+
+1. `failed` on the policy's newest version
+2. `failed` on an older version
+3. `error`
+4. `nothing_to_check`
+5. `passed` on an older version
+6. `passed` on the newest version
 
 To change a policy, POST a new `rules` object to
 `/api/v1/policies/{policy_id}/versions`. This creates a new version; it does not
@@ -395,7 +486,7 @@ reference and status; the command also prints stored identity, metadata, and err
 
 For a missing-image demonstration, rerun the command with an intentionally absent
 tag such as `docker.io/library/alpine:containerguard-missing-example`. Expect a
-saved `failed` attempt, a safe `resolution_failed` message, no image association,
+saved `failed` attempt, a safe `image_not_found` message, no image association,
 and exit code 1. This differs from a completed scan with zero findings.
 
 ### Current scanner limits
@@ -430,7 +521,8 @@ Local scans with Trivy 0.75.0 and `linux/amd64` produced these results:
 The zero-finding case was checked on October 6, 2026. Findings, failure, and
 persisted database metadata were checked on October 7, 2026. Alpine 3.20 also
 produced an end-of-support warning. Counts may change as scanner databases update;
-routine tests use fixtures rather than asserting live counts. The
+routine tests use fixtures rather than asserting live counts. The missing tag was
+recorded before registry failures had separate codes; it is now `image_not_found`. The
 [scanning notes](docs/architecture/scanning.md) explain the storage decisions.
 
 On October 9, 2026, a separate disposable Compose stack verified CycloneDX 1.7
@@ -449,7 +541,7 @@ For scan submissions, image references must be strings with 1–512 characters a
 whitespace. This is basic input validation; it does not yet validate the full
 container reference syntax or check that an image exists.
 
-Invalid request fields, UUIDs, pagination values, and severity filters return
+Invalid request fields, UUIDs, pagination values, filters, and sort orders return
 `422` with validation details. An unknown scan UUID returns `404` with
 `{"detail": "Scan not found"}`. Both error types use a top-level `detail` field.
 
@@ -757,6 +849,7 @@ remaining checks.
 - `app/persistence/database.py`: database engine and request session lifecycle.
 - `app/persistence/models.py`: image, scan, finding, artifact, policy, version, and evaluation models.
 - `app/persistence/repository.py`: scan writes, reads, filtering, and pagination.
+- `app/persistence/findings.py`: severity counts and findings grouped by package.
 - `app/persistence/artifacts.py`, `policies.py`, and `evaluations.py`: focused persistence services.
 - `app/policies/`: validated policy types and a pure rule evaluator.
 - `app/registries/`: Docker Hub requests and image digest resolution.

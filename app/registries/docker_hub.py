@@ -120,7 +120,7 @@ def fetch_docker_index(
     )
     try:
         token_document = json.loads(token_body)
-    except ValueError, UnicodeDecodeError:
+    except ValueError, RecursionError:
         raise RegistryRequestError("invalid_response") from None
     token = (
         token_document.get("token") or token_document.get("access_token")

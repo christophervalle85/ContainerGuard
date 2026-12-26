@@ -128,6 +128,14 @@ def test_bounds_response_sizes(monkeypatch, stage):
     assert error.value.code == "output_limit"
 
 
+def test_too_deeply_nested_token_answer_is_an_invalid_response(monkeypatch):
+    registry = import_module("app.registries.docker_hub")
+    monkeypatch.setattr(registry, "_get_bytes", lambda *args: b"[" * 1_000_000)
+    with pytest.raises(registry.RegistryRequestError) as error:
+        registry.fetch_docker_index("library/alpine", "3.20")
+    assert error.value.code == "invalid_response"
+
+
 def test_rejects_non_utf8_index(monkeypatch):
     registry, _ = prepare_transport(monkeypatch, b'{"token": "sample-token"}', b"\xff")
     with pytest.raises(registry.RegistryRequestError) as error:

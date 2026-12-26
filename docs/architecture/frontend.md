@@ -73,45 +73,66 @@ second polling loop; progress is followed on the selected scan's detail view.
 
 ### Scan details: `/scans/:scanId`
 
-Show submitted reference, scan ID, status, saved digest/platform when known,
-creation/start/completion timestamps, scanner name/version, and safe error
-details. Use copy actions for full identifiers. Display timestamps in UTC with an explicit timezone label and retain each
-original value in the time element. This keeps saved records comparable across
-machines and screenshots; browser-locale formatting is intentionally deferred.
-Missing values display as unavailable or not yet recorded, never invented.
+A box at the top gives the answer first: the result, why, and one next step. A
+queued or running scan shows progress; a failed scan shows why it failed and what
+to do, not a reassuring zero-findings result. Both keep the scan record below.
+A completed scan has three tabs, and the open one is in the URL:
 
-Show findings only as scan evidence when completion permits interpreting them.
-A queued/running scan displays progress; a failed scan displays its execution
-failure, not a reassuring zero-findings result. Completed zero-findings scans
-have their own empty state. Fictional legacy records are clearly marked.
+- **Vulnerabilities**: the packages with findings, most severe first.
+- **Policy checks**: every saved check, and a menu to run another one.
+- **Details**: the software list (SBOM) and the scan record.
 
-Findings use server-side severity filtering and pagination. Show vulnerability
-ID, package, installed version, nullable fixed version, severity, and title.
-The page total means matching finding occurrences, not unique CVEs. Reset offset
-to zero on severity changes. Put severity, limit, and offset in URL parameters;
-validate them before requests. Label an absent fix as "No known fix". Do not add
-search/sorting that the API cannot support accurately.
+The scan record holds the submitted reference, scan ID, saved digest/platform,
+creation/start/completion times, scanner name/version, and safe error details.
+Use copy actions for full identifiers. Show times in the reader's language and
+time zone, and keep each original value in the time element, so saved records
+stay comparable across machines. Missing values display as not recorded,
+never invented. Fictional legacy records are clearly marked and have no
+**Policy checks** tab.
 
-The SBOM section shows metadata and all four availability states. Enable download
-only for an available artifact. Fetch the download through the same origin,
-handle HTTP failures visibly, preserve the bytes, and use a UUID-based filename.
-Release temporary browser object URLs. Show format/version, tool, size, and
+Packages use server-side filtering by severity and by whether a fix exists, and
+server-side pagination. Show one row per package and installed version with its
+counts and fixed versions, and load its vulnerabilities when it is opened, 20 at
+a time: ID, severity, title, and fixed version. Totals mean matching finding
+occurrences, not unique CVEs. Show a filter's count only when it is known for the
+current filters. Reset the offset to zero on filter changes. Put the filters and
+the offset in URL parameters and validate them before requests; the page size is
+fixed at 20 packages. Label an absent fix as "No fix available". Do not add
+search/sorting that the API cannot support accurately. A scan without findings
+has its own empty state, and one in which no packages were recognised says
+"Nothing to check" and has no **Vulnerabilities** tab.
+
+The software list shows its metadata and all four availability states. Enable
+download only for an available artifact. Fetch the download through the same
+origin, handle HTTP failures visibly, preserve the bytes, and use a UUID-based
+filename. Release temporary browser object URLs. Show format/version, size, and
 checksum without loading the payload merely to render the page. Download is an
-explicit user action, never a polling request. Explain SBOM failure separately
-from completed vulnerability collection.
+explicit user action, never a polling request. Explain a list that could not be
+made separately from completed vulnerability collection.
 
-The evaluation section lets the user choose a policy, then an explicit version.
-Show that version's rules before evaluation; never silently choose the latest
-version. Paginate policy/version choices rather than truncating them or loading
-unbounded lists. A completed real scan with saved image identity can be submitted
-for evaluation; backend validation remains authoritative.
+The policy menu preselects a policy that this scan has not been checked against,
+with its newest version. Show that version's rules before the check, and send
+nothing until the button is pressed. Load every page of policies and versions
+rather than truncating the menus. A completed real scan with saved image identity
+can be checked; backend validation remains authoritative. A version that already
+has a result under the current rules shows it instead of the button.
 
-POST evaluation only on an explicit action. Show all severity counts, the rule
-snapshot/version, and each rule's actual/expected values and explanation. Browse
-saved evaluations with pagination. Read their saved snapshots rather than
-recomputing decisions in the browser. Use distinct labels for "Policy passed",
-"Policy rejected", and "Evaluation error"; HTTP 200 is not itself a policy pass.
-Changing a selection does not automatically evaluate or rewrite history.
+Show the rule snapshot/version and each rule's limit and actual value. Load all
+saved checks, those that count now first, and read their saved snapshots rather
+than recomputing decisions in the browser. Use distinct labels for "Meets",
+"Doesn't meet", "No answer", and "Nothing to check"; HTTP 200 is not itself a
+pass. The box leads with the check that needs attention. It is green only for a
+pass on the policy's newest version, from a scan of 30 days or less. Warnings are
+collected by rule and shown whatever the result: an operating system without
+security updates, or none recorded; critical, high or unknown-severity
+vulnerabilities that the policy allows; a scan more than 30 days old; and a newer
+policy version. A scan's age always comes from its completion, not from the time
+of a check. The other policies' results follow, with what each one allows and
+whether it has changed; never attach one policy's counts to another. All checks
+of a scan use the same saved evidence, so when a current one has no answer, the
+others are not presented as results and no pass is green. A failure still leads the
+box, which then says not to rely on it either and suggests a new scan. Changing a
+selection does not automatically check anything or rewrite history.
 
 ### Policies: `/policies`
 
@@ -157,21 +178,21 @@ All other endpoints and persistence behavior remain unchanged.
 
 Use AbortController for cancellation and a 15-second deadline per API request.
 Do not overlap requests in one polling loop: schedule the next status request
-three seconds after the previous successful response. Cancel on navigation,
-unmount, and scan-ID changes. Ignore late results for a superseded request,
-including rapid severity/page changes. React development checks must not cause
-POSTs or leave duplicate timers alive.
+after the previous response. Wait three seconds at first, 5 seconds after one
+minute, 15 seconds after five minutes, and 60 seconds after half an hour. Cancel
+on navigation, unmount, and scan-ID changes. Ignore late results for a superseded
+request, including rapid severity/page changes. React development checks must not
+cause POSTs or leave duplicate timers alive.
 
-Poll only the selected queued/running scan. Stop on completed/failed, on an API
-error, or after ten minutes of elapsed automatic observation. Pause requests
-while the document is hidden; keep the elapsed-time bound. On visibility return,
-refresh only if still eligible. When the bound is reached, preserve the last
-status and say automatic updates paused. Reloading the page starts another bounded observation window without submitting
-a scan. This UI deadline does not cancel the backend job or
-mark it failed; backend retries can outlast it.
+Poll only the selected queued/running scan, until it completes or fails or no
+longer exists. After an API error, keep the last status, say when contact was
+lost, and keep trying; only a failed first load stops and offers a retry. Pause
+requests while the document is hidden and check at once when it is shown again.
+There is no overall time limit, because backend retries can take long. After 30
+minutes, say that the scan may have been interrupted, or for a queued one that
+the worker may have stopped. Reloading the page submits nothing.
 
-On terminal transition, load the relevant findings, artifact metadata, and saved
-evaluations. Ordinary filter/page changes fetch only the selected page. Keep
+On completion, load the packages, artifact metadata, and saved evaluations. Ordinary filter/page changes fetch only the selected page. Keep
 independent sections independent: a failed SBOM/evaluation request must not
 replace a successfully loaded scan or findings panel with a whole-page error.
 
@@ -180,6 +201,8 @@ feedback, and 503/network/timeout to an availability message with recovery guida
 Proxy 502/504 errors also produce an availability message. Render server text as
 text through React, never injected HTML. Treat unknown/malformed errors safely.
 Do not automatically repeat mutations after any response or connection failure.
+If the reply to a policy check is lost, read the saved checks once: the decision
+may be there.
 A status_url from submission is metadata, not an arbitrary navigation target;
 construct the UI route from the returned scan ID.
 
@@ -202,8 +225,7 @@ changes use restrained live announcements without repeatedly interrupting a
 screen reader. Status text accompanies color. Keep focus stable during polling,
 and provide feedback when navigation or an action completes.
 
-At narrow widths, stack forms/metadata and allow findings tables to scroll within
-their own region. Long digests wrap or truncate with an accessible full value;
+At narrow widths, stack forms, metadata, and the cells of each package. Long digests wrap or truncate with an accessible full value;
 they must not force the whole page wider than the viewport. No theme switcher or
 external font/image request is required for this operational interface.
 
@@ -215,7 +237,7 @@ frontend/
     app/            routing and shared application layout
     api/            response types, request/error handling, endpoint functions
     features/
-      scans/        submission, history, detail sections, bounded polling
+      scans/        submission, history, the scan page, polling
       policies/     policy list, version history, rule forms
     components/     genuinely shared controls, status labels, pagination
     styles/         tokens and base/layout styles
@@ -262,7 +284,7 @@ volumes; frontend changes do not create a new persistence mechanism.
 
 Use Vitest and React Testing Library for meaningful component/request behavior,
 including loading/empty/errors, submission once, filter pagination, cancellation,
-poll stop/deadline/visibility, explicit version choice, rejection versus error,
+poll stop/slowdown/visibility, explicit version choice, rejection versus error,
 and SBOM download failures. Use controlled timers and API fixtures; routine tests
 must not launch Trivy or query a public registry.
 

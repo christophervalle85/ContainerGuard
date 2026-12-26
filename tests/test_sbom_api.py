@@ -52,7 +52,7 @@ def parsed():
     )
 
 
-def seed(engine, status="completed", outcome=None):
+def seed(engine, status="completed", outcome=None, package_count=2):
     with Session(engine) as session:
         scan_id = repository.start_trivy_scan(session, SUBMISSION)
         if status == "completed":
@@ -61,7 +61,14 @@ def seed(engine, status="completed", outcome=None):
                 scan_id,
                 PINNED,
                 ParsedScanMetadata(
-                    PINNED, PINNED.split("@")[1], "linux/amd64", "0.75.0"
+                    PINNED,
+                    PINNED.split("@")[1],
+                    "linux/amd64",
+                    "0.75.0",
+                    package_count,
+                    None,
+                    None,
+                    False,
                 ),
                 [],
                 sbom_outcome=outcome,

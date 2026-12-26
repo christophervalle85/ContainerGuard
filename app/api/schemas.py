@@ -38,6 +38,26 @@ class ScanRecord(BaseModel):
     status: ScanStatus
 
 
+class Severity(StrEnum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+    UNKNOWN = "UNKNOWN"
+
+
+class OperatingSystem(BaseModel):
+    family: str | None
+    version: str | None
+    support_ended: bool
+
+
+class VulnerabilitySummary(BaseModel):
+    total: int
+    with_fix: int
+    counts: dict[Severity, int]
+
+
 class ScanDetails(ScanRecord):
     created_at: datetime
     started_at: datetime | None
@@ -48,6 +68,10 @@ class ScanDetails(ScanRecord):
     scanner_version: str | None
     scanner_database_metadata: dict | None
     error_details: str | None
+    failure_code: str | None
+    package_count: int | None
+    operating_system: OperatingSystem | None
+    vulnerabilities: VulnerabilitySummary | None
     mock: bool
 
 
@@ -58,22 +82,16 @@ class ScanHistory(BaseModel):
     offset: int
 
 
-class Severity(StrEnum):
-    CRITICAL = "CRITICAL"
-    HIGH = "HIGH"
-    MEDIUM = "MEDIUM"
-    LOW = "LOW"
-    UNKNOWN = "UNKNOWN"
-
-
 class Finding(BaseModel):
     vulnerability_id: str
     package_name: str
+    package_type: str
     package_path: str | None
     installed_version: str
     fixed_version: str | None
     severity: Severity
     title: str
+    reference_url: str | None
 
 
 class FindingPage(BaseModel):
@@ -81,6 +99,33 @@ class FindingPage(BaseModel):
     total: int
     limit: int
     offset: int
+    mock: bool
+
+
+class PackageGroup(BaseModel):
+    package_type: str
+    package_name: str
+    installed_version: str
+    counts: dict[Severity, int]
+    total: int
+    with_fix: int
+    fix_versions: list[str]
+    fixed_version: str | None
+    locations: list[str]
+
+
+class PackageFacets(BaseModel):
+    counts: dict[Severity, int]
+    total: int
+    with_fix: int
+
+
+class PackagePage(BaseModel):
+    items: list[PackageGroup]
+    total: int
+    limit: int
+    offset: int
+    facets: PackageFacets
     mock: bool
 
 

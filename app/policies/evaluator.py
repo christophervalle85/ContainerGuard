@@ -5,13 +5,14 @@ from dataclasses import dataclass
 from app.api.schemas import Severity
 from app.policies.schemas import PolicyDecision, PolicyRules, RuleExplanation
 
-EVALUATOR_VERSION = 1
+EVALUATOR_VERSION = 2
 
 
 @dataclass(frozen=True)
 class EvaluationEvidence:
     counts: dict[Severity, int]
     sbom_available: bool
+    package_count: int | None
 
 
 def evaluate_policy(rules: PolicyRules, evidence: EvaluationEvidence) -> PolicyDecision:
@@ -29,6 +30,21 @@ def evaluate_policy(rules: PolicyRules, evidence: EvaluationEvidence) -> PolicyD
         if type(count) is not int or count < 0:
             raise ValueError("Invalid evaluation evidence")
         counts[severity] = count
+
+    packages = evidence.package_count
+    if packages is not None and (type(packages) is not int or packages < 0):
+        raise ValueError("Invalid evaluation evidence")
+    has_findings = any(counts.values())
+    # Findings belong to packages, and an unknown count cannot confirm a clean scan.
+    if (packages == 0 and has_findings) or (packages is None and not has_findings):
+        raise ValueError("Invalid evaluation evidence")
+    if packages == 0:
+        return PolicyDecision(
+            outcome="nothing_to_check",
+            counts=counts,
+            rules=[],
+            evaluator_version=EVALUATOR_VERSION,
+        )
 
     explanations = []
     for rule_id, severity, maximum in (

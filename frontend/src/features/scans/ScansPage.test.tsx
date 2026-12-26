@@ -131,7 +131,7 @@ describe('scan submission', () => {
     expect(screen.getByText(/linux\/amd64/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Submit scan' }));
     expect(
-      await screen.findByRole('heading', { name: 'Scan details' }),
+      await screen.findByRole('heading', { name: 'alpine:3.20.0' }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(
       `/scans/${scanId}`,
@@ -173,7 +173,7 @@ describe('scan submission', () => {
         ),
       ),
     );
-    await screen.findByRole('heading', { name: 'Scan details' });
+    await screen.findByRole('heading', { name: 'alpine:3.20.0' });
   });
   it('keeps rejected input and associates validation feedback with the input', async () => {
     server(() =>
@@ -284,7 +284,7 @@ describe('scan submission', () => {
     open();
     const user = await enterImage();
     await user.click(screen.getByRole('button', { name: 'Submit scan' }));
-    await screen.findByRole('heading', { name: 'Scan details' });
+    await screen.findByRole('heading', { name: 'alpine:3.20.0' });
     expect(screen.getByTestId('location')).toHaveTextContent(
       `/scans/${scanId}`,
     );
@@ -315,6 +315,40 @@ describe('scan submission', () => {
     expect(
       screen.getByRole('heading', { name: 'Policies' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('links that fill in the form', () => {
+  const posts = (fetcher: ReturnType<typeof server>) =>
+    fetcher.mock.calls.filter(([, options]) => options.method === 'POST');
+  it('fills in the image, puts the cursor at the end and submits nothing', async () => {
+    const fetcher = server();
+    open('/scans?image=docker.io%2Flibrary%2Fnginx%3A');
+    const input = screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'Image reference',
+    });
+    expect(input).toHaveValue('docker.io/library/nginx:');
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe(24);
+    await screen.findByText('No saved scans yet.');
+    expect(posts(fetcher)).toHaveLength(0);
+    const user = userEvent.setup();
+    await user.keyboard('1.29.0');
+    expect(input).toHaveValue('docker.io/library/nginx:1.29.0');
+    await user.click(screen.getByRole('button', { name: 'Submit scan' }));
+    await waitFor(() => expect(posts(fetcher)).toHaveLength(1));
+  });
+  it.each([
+    ['more than 512 characters', `docker.io/${'a'.repeat(503)}`],
+    ['nothing', ''],
+  ])('ignores a link with %s', async (_, image) => {
+    const fetcher = server();
+    open(`/scans?image=${image}`);
+    await screen.findByText('No saved scans yet.');
+    const input = screen.getByRole('textbox', { name: 'Image reference' });
+    expect(input).toHaveValue('');
+    expect(input).not.toHaveFocus();
+    expect(posts(fetcher)).toHaveLength(0);
   });
 });
 

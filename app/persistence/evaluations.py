@@ -1,14 +1,25 @@
-"""Evaluate fixed scan evidence and preserve one result per policy version."""
+"""Evaluate fixed scan evidence and preserve every saved result.
 
+A scan has one result for each policy version and evaluator version.
+"""
+
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.api.schemas import Severity
 from app.persistence import artifacts
-from app.persistence.models import Evaluation, Finding, Image, PolicyVersion, Scan
+from app.persistence.models import (
+    Evaluation,
+    Finding,
+    Image,
+    Policy,
+    PolicyVersion,
+    Scan,
+)
 from app.policies.evaluator import (
     EVALUATOR_VERSION,
     EvaluationEvidence,
@@ -32,20 +43,76 @@ class IneligibleScan(RuntimeError):
     pass
 
 
-def _result_query():
-    return select(
-        Evaluation, PolicyVersion.policy_id, PolicyVersion.version_number
-    ).join(PolicyVersion, PolicyVersion.id == Evaluation.policy_version_id)
+def _result_query(scan_id: UUID):
+    # Rank all of the scan's results, so filters and paging can't change the answer.
+    ranked = (
+        select(
+            Evaluation.id,
+            func.row_number()
+            .over(
+                partition_by=PolicyVersion.policy_id,
+                order_by=(
+                    PolicyVersion.version_number.desc(),
+                    Evaluation.evaluator_version.desc(),
+                ),
+            )
+            .label("position"),
+        )
+        .join(PolicyVersion, PolicyVersion.id == Evaluation.policy_version_id)
+        .where(Evaluation.scan_id == scan_id)
+        .subquery()
+    )
+    current = ranked.c.position == 1
+
+    latest, any_version = aliased(PolicyVersion), aliased(PolicyVersion)
+    highest_number = (
+        select(func.max(any_version.version_number))
+        .where(any_version.policy_id == PolicyVersion.policy_id)
+        .correlate(PolicyVersion)
+        .scalar_subquery()
+    )
+    statement = (
+        select(Evaluation, PolicyVersion, Policy.name, current, latest)
+        .join(ranked, ranked.c.id == Evaluation.id)
+        .join(PolicyVersion, PolicyVersion.id == Evaluation.policy_version_id)
+        .join(Policy, Policy.id == PolicyVersion.policy_id)
+        .join(
+            latest,
+            and_(
+                latest.policy_id == PolicyVersion.policy_id,
+                latest.version_number == highest_number,
+            ),
+        )
+    )
+
+    outcome = Evaluation.outcome
+    on_latest = latest.id == PolicyVersion.id
+    # A pass on an older version leads one on the newest, because the newer rules
+    # haven't been checked.
+    leading_rank = case(
+        (ranked.c.position != 1, 6),
+        (and_(outcome == "failed", on_latest), 0),
+        (outcome == "failed", 1),
+        (outcome == "error", 2),
+        (outcome == "nothing_to_check", 3),
+        (and_(outcome == "passed", ~on_latest), 4),
+        else_=5,
+    )
+    return statement, leading_rank
 
 
 def _record(result) -> EvaluationRecord:
-    row, policy_id, number = result
+    row, version, policy_name, current, latest = result
     return EvaluationRecord(
         evaluation_id=row.id,
         scan_id=row.scan_id,
-        policy_id=policy_id,
+        policy_id=version.policy_id,
+        policy_name=policy_name,
         policy_version_id=row.policy_version_id,
-        version_number=number,
+        version_number=version.version_number,
+        current=current,
+        latest_policy_version_id=latest.id,
+        latest_version_number=latest.version_number,
         rule_snapshot=row.rule_snapshot,
         evaluator_version=row.evaluator_version,
         outcome=row.outcome,
@@ -61,11 +128,12 @@ def evaluate_scan(
     session: Session, scan_id: UUID, policy_version_id: UUID
 ) -> EvaluationRecord:
     with session.begin():
-        pair = (
-            Evaluation.scan_id == scan_id,
+        statement, _ = _result_query(scan_id)
+        same_check = statement.where(
             Evaluation.policy_version_id == policy_version_id,
+            Evaluation.evaluator_version == EVALUATOR_VERSION,
         )
-        saved = session.execute(_result_query().where(*pair)).first()
+        saved = session.execute(same_check).first()
         if saved is not None:
             return _record(saved)
 
@@ -116,7 +184,8 @@ def evaluate_scan(
             except artifacts.SbomUnavailable:
                 pass
             decision = evaluate_policy(
-                rules, EvaluationEvidence(counts, sbom_available)
+                rules,
+                EvaluationEvidence(counts, sbom_available, scan.package_count),
             )
         except artifacts.SbomIntegrityError, ValueError:
             # Fixed public details; never persist scanner or database diagnostics.
@@ -139,15 +208,24 @@ def evaluate_scan(
             insert(Evaluation)
             .values(**values)
             .on_conflict_do_nothing(
-                index_elements=[Evaluation.scan_id, Evaluation.policy_version_id]
+                index_elements=[
+                    Evaluation.scan_id,
+                    Evaluation.policy_version_id,
+                    Evaluation.evaluator_version,
+                ]
             )
         )
-        winner = session.execute(_result_query().where(*pair)).one()
+        winner = session.execute(same_check).one()
         return _record(winner)
 
 
 def list_evaluations(
-    session: Session, scan_id: UUID, *, limit: int, offset: int
+    session: Session,
+    scan_id: UUID,
+    *,
+    limit: int,
+    offset: int,
+    sort: Literal["newest", "leading"] = "newest",
 ) -> EvaluationPage:
     if session.get(Scan, scan_id) is None:
         raise ScanNotFound
@@ -156,13 +234,11 @@ def list_evaluations(
         .select_from(Evaluation)
         .where(Evaluation.scan_id == scan_id)
     )
-    rows = session.execute(
-        _result_query()
-        .where(Evaluation.scan_id == scan_id)
-        .order_by(Evaluation.created_at.desc(), Evaluation.id.desc())
-        .limit(limit)
-        .offset(offset)
-    )
+    statement, leading_rank = _result_query(scan_id)
+    order = [Evaluation.created_at.desc(), Evaluation.id.desc()]
+    if sort == "leading":
+        order = [leading_rank, *order]
+    rows = session.execute(statement.order_by(*order).limit(limit).offset(offset))
     return EvaluationPage(
         items=[_record(row) for row in rows], total=total, limit=limit, offset=offset
     )

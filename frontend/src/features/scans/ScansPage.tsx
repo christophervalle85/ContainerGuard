@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { MAX_REFERENCE_LENGTH } from './reference';
 import { ScanForm } from './ScanForm';
 import { ScanHistory } from './ScanHistory';
 
@@ -20,6 +21,10 @@ export function ScansPage() {
   const [revision, setRevision] = useState(0);
   const limit = integer(params.get('limit'), 20, 1, 100);
   const offset = integer(params.get('offset'), 0, 0, Number.MAX_SAFE_INTEGER);
+  // Links to the form can name an image. It is filled in, never submitted.
+  const linkedImage = params.get('image') ?? '';
+  const image =
+    linkedImage.length <= MAX_REFERENCE_LENGTH ? linkedImage.trim() : '';
   useEffect(() => {
     if (
       params.get('limit') !== String(limit) ||
@@ -45,7 +50,7 @@ export function ScansPage() {
       <p className="page-description">
         Submit an image and review its saved scan results.
       </p>
-      <ScanForm onHistoryRefresh={refresh} />
+      <ScanForm key={image} image={image} onHistoryRefresh={refresh} />
       <ScanHistory
         limit={limit}
         offset={offset}

@@ -8,9 +8,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.main import app
+from app.persistence import policies
 from app.persistence.models import Evaluation, SbomArtifact, Scan
+from app.policies.schemas import PolicyRules
 from app.scanning.trivy.sbom import SbomOutcome
 from tests.test_policy_evaluations import add_high_occurrences, policy
+from tests.test_policy_schemas import RULES
 from tests.test_sbom_api import (  # noqa: F401
     api_database,
     parsed,
@@ -47,7 +50,10 @@ def test_post_duplicate_and_list_saved_result(api_database):  # noqa: F811
         assert body["outcome"] == "passed" and body["counts"]["HIGH"] == 2
         assert body["rule_snapshot"] == version.rules.model_dump()
         assert len(body["rules"]) == 4 and body["created_at"]
-        assert body["evaluator_version"] == 1 and body["error_code"] is None
+        assert body["policy_name"] == "release" and body["current"] is True
+        assert body["latest_policy_version_id"] == str(version.policy_version_id)
+        assert body["latest_version_number"] == 1
+        assert body["evaluator_version"] == 2 and body["error_code"] is None
         page = client.get(path(scan_id), params={"limit": 1}).json()
         assert page == {"items": [body], "total": 1, "limit": 1, "offset": 0}
         assert client.get(path(scan_id), params={"offset": 1}).json()["items"] == []
@@ -140,10 +146,6 @@ def test_corrupt_artifact_returns_persisted_safe_error(api_database):  # noqa: F
 
 
 def test_list_pagination_is_stable_and_never_loads_artifact_payload(api_database):  # noqa: F811
-    from app.persistence import policies
-    from app.policies.schemas import PolicyRules
-    from tests.test_policy_schemas import RULES
-
     version = policy(api_database, require_sbom=False)
     scan_id = seed(api_database)
     ids = []
@@ -224,3 +226,225 @@ def test_insert_outage_returns_503_and_leaves_no_result(api_database):  # noqa: 
     assert response.json() == {"detail": "Database temporarily unavailable"}
     with Session(api_database) as session:
         assert session.scalar(select(func.count()).select_from(Evaluation)) == 0
+
+
+def save_result(engine, scan_id, version, outcome, minute, evaluator_version=2):
+    failed = outcome == "error"
+    evaluation_id = uuid4()
+    with Session(engine) as session, session.begin():
+        session.add(
+            Evaluation(
+                id=evaluation_id,
+                scan_id=scan_id,
+                policy_version_id=version.policy_version_id,
+                evaluator_version=evaluator_version,
+                created_at=datetime(2026, 1, 1, 0, minute, tzinfo=UTC),
+                outcome=outcome,
+                counts={},
+                rules=[],
+                rule_snapshot=version.rules.model_dump(mode="json"),
+                error_code="invalid_evidence" if failed else None,
+                error_details="Saved failure" if failed else None,
+            )
+        )
+    return str(evaluation_id)
+
+
+def create(engine, name):
+    with Session(engine) as session:
+        return policies.create_policy(session, name, PolicyRules(**RULES))
+
+
+def add_version(engine, first):
+    with Session(engine) as session:
+        return policies.create_policy_version(
+            session, first.policy_id, PolicyRules(**RULES)
+        )
+
+
+def every_page(client, scan_id, limit, **params):
+    items = []
+    while page := client.get(
+        path(scan_id), params={"limit": limit, "offset": len(items), **params}
+    ).json()["items"]:
+        items += page
+    return items
+
+
+@pytest.mark.parametrize("limit", [1, 100])
+def test_leading_order_and_current_marker_cover_every_result(
+    api_database,  # noqa: F811
+    limit,
+):
+    scan_id = seed(api_database)
+    other_scan = seed(api_database)
+    names = {}
+
+    def save(label, version, outcome, minute, evaluator_version=2):
+        names[
+            save_result(
+                api_database, scan_id, version, outcome, minute, evaluator_version
+            )
+        ] = label
+
+    changed = create(api_database, "changed")
+    changed_again = add_version(api_database, changed)
+    # Checked only on another scan, so this scan's pass is on an older version.
+    changed_later = add_version(api_database, changed)
+    save_result(api_database, other_scan, changed_later, "failed", 0)
+    failed_older = create(api_database, "e")
+    add_version(api_database, failed_older)
+    rechecked = create(api_database, "rechecked")
+    # Every group is saved after the one it follows, so time alone gives another order.
+    save("old-failed", create(api_database, "a"), "failed", 1)
+    save("new-failed", create(api_database, "c"), "failed", 2)
+    save("failed-older", failed_older, "failed", 3)
+    save("error", create(api_database, "b"), "error", 4)
+    save("rechecked", rechecked, "nothing_to_check", 5)
+    save("changed", changed_again, "passed", 6)
+    save("passed-latest", create(api_database, "d"), "passed", 7)
+    save("changed-before", changed, "failed", 8)
+    save("rechecked-before", rechecked, "passed", 9, evaluator_version=1)
+
+    with TestClient(app) as client:
+        leading = every_page(client, scan_id, limit, sort="leading")
+        newest = every_page(client, scan_id, limit)
+        explicit = every_page(client, scan_id, limit, sort="newest")
+    assert [names[item["evaluation_id"]] for item in leading] == [
+        "new-failed",
+        "old-failed",
+        "failed-older",
+        "error",
+        "rechecked",
+        "changed",
+        "passed-latest",
+        "rechecked-before",
+        "changed-before",
+    ]
+    assert [item["current"] for item in leading] == [True] * 7 + [False] * 2
+    assert [names[item["evaluation_id"]] for item in newest] == [
+        "rechecked-before",
+        "changed-before",
+        "passed-latest",
+        "changed",
+        "rechecked",
+        "error",
+        "failed-older",
+        "new-failed",
+        "old-failed",
+    ]
+    assert newest == explicit
+    assert sorted(newest, key=lambda item: item["evaluation_id"]) == sorted(
+        leading, key=lambda item: item["evaluation_id"]
+    )
+    latest = {item["policy_name"]: item["latest_version_number"] for item in newest}
+    assert latest == {
+        "changed": 3,
+        "rechecked": 1,
+        "a": 1,
+        "b": 1,
+        "c": 1,
+        "d": 1,
+        "e": 2,
+    }
+    assert {
+        item["latest_policy_version_id"]
+        for item in newest
+        if item["policy_name"] == "changed"
+    } == {str(changed_later.policy_version_id)}
+
+
+def test_new_policy_version_changes_the_next_read_but_not_the_saved_result(
+    api_database,  # noqa: F811
+):
+    first = policy(api_database, require_sbom=False)
+    scan_id = seed(api_database)
+    request = {"policy_version_id": str(first.policy_version_id)}
+
+    def saved():
+        with api_database.connect() as connection:
+            return connection.execute(select(Evaluation.__table__)).all()
+
+    with TestClient(app) as client:
+        before = client.post(path(scan_id), json=request).json()
+        assert before["outcome"] == "passed" and before["latest_version_number"] == 1
+        rows = saved()
+        second = add_version(api_database, first)
+        expected = before | {
+            "latest_policy_version_id": str(second.policy_version_id),
+            "latest_version_number": 2,
+        }
+        assert client.get(path(scan_id)).json()["items"] == [expected]
+        assert client.post(path(scan_id), json=request).json() == expected
+    assert expected["current"] is True
+    assert saved() == rows and len(rows) == 1
+
+
+@pytest.mark.parametrize("limit", [1, 100])
+def test_pass_on_an_older_version_leads_a_pass_on_the_newest(
+    api_database,  # noqa: F811
+    limit,
+):
+    scan_id = seed(api_database)
+    older = create(api_database, "older")
+    add_version(api_database, older)
+    save_result(api_database, scan_id, older, "passed", 1)
+    save_result(api_database, scan_id, create(api_database, "newest"), "passed", 2)
+    with TestClient(app) as client:
+        items = every_page(client, scan_id, limit, sort="leading")
+    assert [
+        (item["policy_name"], item["version_number"], item["latest_version_number"])
+        for item in items
+    ] == [("older", 1, 2), ("newest", 1, 1)]
+
+
+@pytest.mark.parametrize("sort", ["newest", "leading"])
+def test_evaluation_page_is_read_with_one_query(api_database, sort):  # noqa: F811
+    scan_id = seed(api_database)
+    for name in "abc":
+        save_result(api_database, scan_id, create(api_database, name), "passed", 1)
+    statements = []
+
+    def capture(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement.lower())
+
+    event.listen(api_database, "before_cursor_execute", capture)
+    try:
+        with TestClient(app) as client:
+            page = client.get(path(scan_id), params={"sort": sort}).json()
+    finally:
+        event.remove(api_database, "before_cursor_execute", capture)
+    assert len(page["items"]) == 3
+    assert sum("policy_versions" in sql for sql in statements) == 1
+
+
+def test_checking_an_older_version_does_not_make_it_current(api_database):  # noqa: F811
+    first = policy(api_database, require_sbom=False)
+    second = add_version(api_database, first)
+    scan_id = seed(api_database)
+    with TestClient(app) as client:
+        for version, current in ((second, True), (first, False)):
+            response = client.post(
+                path(scan_id),
+                json={"policy_version_id": str(version.policy_version_id)},
+            )
+            assert response.json()["current"] is current
+
+
+def test_scan_without_packages_reports_nothing_to_check(api_database):  # noqa: F811
+    version = policy(api_database, require_sbom=False)
+    scan_id = seed(api_database, package_count=0)
+    with TestClient(app) as client:
+        body = client.post(
+            path(scan_id), json={"policy_version_id": str(version.policy_version_id)}
+        ).json()
+        assert client.get(path(scan_id)).json()["items"] == [body]
+    assert body["outcome"] == "nothing_to_check"
+    assert body["rules"] == [] and body["error_code"] is None
+
+
+def test_unknown_evaluation_order_is_rejected(api_database):  # noqa: F811
+    scan_id = seed(api_database)
+    with TestClient(app) as client:
+        response = client.get(path(scan_id), params={"sort": "oldest"})
+    assert response.status_code == 422

@@ -25,7 +25,7 @@ def test_job_opens_its_own_session_and_preserves_the_scan_on_redelivery(
         assert submission == SUBMISSION
         attempts.append(submission)
         if outcome == "failed":
-            raise workflow.ScanWorkflowError("resolution_failed")
+            raise workflow.ScanWorkflowError("image_not_found")
         return workflow.TrivyResult(
             pinned_reference=PINNED,
             metadata=ParsedScanMetadata(
@@ -33,6 +33,10 @@ def test_job_opens_its_own_session_and_preserves_the_scan_on_redelivery(
                 reported_digest=DIGEST,
                 platform="linux/amd64",
                 scanner_version="0.75.0",
+                package_count=0,
+                os_family=None,
+                os_version=None,
+                os_support_ended=False,
             ),
             findings=[],
         )
@@ -52,7 +56,7 @@ def test_job_opens_its_own_session_and_preserves_the_scan_on_redelivery(
             assert stored.completed_at is not None
             assert observer.scalar(select(func.count()).select_from(Scan)) == 1
             if outcome == "failed":
-                assert stored.error_details.startswith("resolution_failed: ")
+                assert stored.error_details.startswith("image_not_found: ")
             else:
                 assert stored.error_details is None
                 assert stored.scanner_version == "0.75.0"

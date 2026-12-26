@@ -186,6 +186,8 @@ def evaluation_values(scan_id, version_id):
         {"rule_snapshot": []},
         {"rules": {}},
         {"rules": [{}] * 5},
+        {"outcome": "nothing_to_check", "rules": [{}]},
+        {"outcome": "nothing_to_check", "error_code": "invalid_evidence"},
         {"scan_id": "missing"},
         {"policy_version_id": "missing"},
     ],
@@ -232,3 +234,21 @@ def test_evaluation_association_is_unique_and_protects_history(operation):
             session.delete(session.get(models.PolicyVersion, first.policy_version_id))
         with pytest.raises(IntegrityError):
             session.commit()
+
+
+def test_each_evaluator_version_keeps_its_own_result():
+    service, models, schemas = interfaces()
+    with isolated_repository_engine() as engine, Session(engine) as session:
+        first = service.create_policy(session, "release", schemas.PolicyRules(**RULES))
+        row = models.Scan(submitted_reference="alpine", status="completed")
+        session.add(row)
+        session.flush()
+        values = evaluation_values(row.id, first.policy_version_id)
+        session.add(models.Evaluation(**values))
+        session.add(
+            models.Evaluation(
+                **(values | {"evaluator_version": 2, "outcome": "nothing_to_check"})
+            )
+        )
+        session.commit()
+        assert session.query(models.Evaluation).count() == 2

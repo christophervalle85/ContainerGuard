@@ -58,9 +58,9 @@ describe('dashboard shell', () => {
   });
   it('provides a directly addressable scan details workspace', async () => {
     open('/scans/ff4599e5-4e9f-44c7-bbc2-e02db78bc008');
-    await screen.findByText(completedScan.digest);
+    await screen.findByText(completedScan.digest!);
     expect(
-      screen.getByRole('heading', { name: 'Scan details' }),
+      screen.getByRole('heading', { name: 'alpine:3.20.0' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to scans' })).toHaveAttribute(
       'href',

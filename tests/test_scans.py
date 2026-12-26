@@ -14,9 +14,10 @@ from sqlalchemy.orm import Session
 from app.api.schemas import ScanSubmission
 from app.jobs import submission as job_submission
 from app.main import app
-from app.persistence import repository
+from app.persistence import policies, repository
 from app.persistence.database import get_session
 from app.persistence.models import Finding, Scan
+from app.policies.schemas import PolicyRules
 from tests.database_support import isolated_repository_engine
 from tests.queue_support import isolated_scan_queue
 
@@ -289,7 +290,12 @@ def test_separate_submissions_keep_distinct_records() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/v1/scans/{scan_id}", "/api/v1/scans/{scan_id}/findings"]
+    "path",
+    [
+        "/api/v1/scans/{scan_id}",
+        "/api/v1/scans/{scan_id}/findings",
+        "/api/v1/scans/{scan_id}/packages",
+    ],
 )
 def test_retrieval_contract_documents_not_found(path: str) -> None:
     response = client.get("/openapi.json")
@@ -384,7 +390,9 @@ def test_real_saved_findings_and_empty_filtered_pages_are_not_mock(
     pinned = f"docker.io/library/alpine@{digest}"
     fixture = Path(__file__).parent / "fixtures" / "trivy" / "findings.json"
     findings = parse_trivy_findings(load_trivy_report(fixture.read_text()))
-    metadata = ParsedScanMetadata(pinned, digest, "linux/amd64", "0.75.0")
+    metadata = ParsedScanMetadata(
+        pinned, digest, "linux/amd64", "0.75.0", 3, None, None, False
+    )
     with Session(api_database) as session:
         scan_id = repository.start_trivy_scan(
             session, ScanSubmission(image_reference="docker.io/library/alpine:3.20")
@@ -471,3 +479,37 @@ def test_queue_unavailable_returns_safe_503_and_saves_failure(
         assert stored.error_details.startswith("enqueue_failed: ")
         assert stored.completed_at is not None
         assert observer.scalar(select(func.count()).select_from(Finding)) == 0
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/scans",
+        "/api/v1/scans/{id}/findings",
+        "/api/v1/scans/{id}/packages",
+        "/api/v1/scans/{id}/evaluations",
+        "/api/v1/policies",
+        "/api/v1/policies/{id}/versions",
+    ],
+)
+def test_every_list_limits_its_offset_to_the_database_range(
+    api_database: Engine, path: str
+) -> None:
+    with Session(api_database) as session:
+        if "policies" in path:
+            rules = PolicyRules(
+                max_critical=0,
+                max_high=0,
+                require_sbom=False,
+                unknown_severity_action="fail",
+            )
+            parent = policies.create_policy(session, "release", rules).policy_id
+        else:
+            submission = ScanSubmission(image_reference="docker.io/library/alpine:3.20")
+            parent = repository.create_scan(session, submission).scan_id
+    url = path.format(id=parent)
+    largest = client.get(url, params={"offset": 2**31 - 1})
+    assert largest.status_code == 200
+    assert largest.json()["items"] == [] and largest.json()["offset"] == 2**31 - 1
+    for offset in (2**31, 2**63, 10**30, -1):
+        assert client.get(url, params={"offset": offset}).status_code == 422

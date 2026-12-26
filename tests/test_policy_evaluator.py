@@ -1,12 +1,13 @@
 from importlib import import_module
 
 import pytest
+from pydantic import ValidationError
 
 from app.api.schemas import Severity
-from app.policies.schemas import PolicyRules
+from app.policies.schemas import PolicyDecision, PolicyRules
 
 
-def evaluate(counts=None, *, sbom=True, **overrides):
+def evaluate(counts=None, *, sbom=True, packages=10, **overrides):
     module = import_module("app.policies.evaluator")
     rules = PolicyRules(
         max_critical=overrides.get("max_critical", 0),
@@ -15,7 +16,9 @@ def evaluate(counts=None, *, sbom=True, **overrides):
         unknown_severity_action=overrides.get("unknown_severity_action", "fail"),
     )
     evidence = module.EvaluationEvidence(
-        counts={} if counts is None else counts, sbom_available=sbom
+        counts={} if counts is None else counts,
+        sbom_available=sbom,
+        package_count=packages,
     )
     return module.evaluate_policy(rules, evidence)
 
@@ -114,7 +117,7 @@ def test_missing_severities_normalize_to_zero_and_version_is_recorded():
         Severity.LOW: 0,
         Severity.UNKNOWN: 0,
     }
-    assert decision.evaluator_version == 1
+    assert decision.evaluator_version == 2
 
 
 @pytest.mark.parametrize(
@@ -158,3 +161,38 @@ def test_repeatable_decision_does_not_mutate_or_retain_input_counts():
     counts[Severity.HIGH] = 99
     assert first.counts[Severity.HIGH] == 5
     assert first.model_dump(mode="json")["counts"]["HIGH"] == 5
+
+
+def test_no_recognised_packages_means_nothing_to_check():
+    decision = evaluate(packages=0, sbom=False)
+    assert decision.outcome == "nothing_to_check"
+    assert decision.rules == []
+    assert decision.counts == dict.fromkeys(Severity, 0)
+
+
+@pytest.mark.parametrize("severity", list(Severity))
+def test_findings_without_packages_are_invalid_evidence(severity):
+    with pytest.raises(ValueError, match="Invalid evaluation evidence"):
+        evaluate({severity: 1}, packages=0)
+
+
+def test_unknown_package_count_is_only_usable_with_findings():
+    assert evaluate({Severity.LOW: 1}, packages=None).outcome == "passed"
+    with pytest.raises(ValueError, match="Invalid evaluation evidence"):
+        evaluate(packages=None)
+
+
+@pytest.mark.parametrize("packages", [True, False, -1, 1.0, "1"])
+def test_package_count_is_a_real_nonnegative_integer(packages):
+    with pytest.raises(ValueError, match="Invalid evaluation evidence"):
+        evaluate({Severity.LOW: 1}, packages=packages)
+
+
+@pytest.mark.parametrize(
+    "outcome, kept_rules",
+    [("passed", 0), ("failed", 0), ("passed", 3), ("nothing_to_check", 4)],
+)
+def test_decision_rejects_rules_that_do_not_match_its_outcome(outcome, kept_rules):
+    rules = evaluate().rules[:kept_rules]
+    with pytest.raises(ValidationError):
+        PolicyDecision(outcome=outcome, counts={}, rules=rules)

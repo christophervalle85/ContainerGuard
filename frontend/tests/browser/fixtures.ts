@@ -1,70 +1,91 @@
-import type { PolicyRecord, PolicyVersionRecord } from '../../src/api/types';
+import type {
+  EvaluationRecord,
+  Finding,
+  PolicyRecord,
+  PolicyVersionRecord,
+  ScanDetails,
+} from '../../src/api/types';
 import { test as base, expect, type Route } from '@playwright/test';
 import {
-  completedScan,
-  scanId,
   availableSbom,
+  completedScan as smallScan,
+  evaluation,
+  failedSbom,
+  findingsResponse,
+  packagesResponse,
   sampleFinding,
+  scanId,
+  summarize,
+  unfinishedScan,
 } from '../fixtures';
 import { policy, version, secondVersion } from '../policyFixtures';
-export { completedScan, scanId, policy, version, secondVersion };
+export { scanId, policy, version, secondVersion };
 export const sbomBytes = '{ "bomFormat": "CycloneDX", "specVersion": "1.7" }\n';
-export const evaluation = {
-  evaluation_id: 'db57c3d1-222f-47d5-a392-08081c878668',
-  scan_id: scanId,
-  policy_id: policy.policy_id,
-  policy_version_id: version.policy_version_id,
-  version_number: 1,
-  rule_snapshot: version.rules,
-  evaluator_version: 1,
-  outcome: 'failed',
-  counts: { CRITICAL: 2, HIGH: 21, MEDIUM: 20, LOW: 27, UNKNOWN: 0 },
-  rules: [
-    {
-      rule_id: 'max_critical',
-      passed: false,
-      actual: 2,
-      expected: 0,
-      reason: 'CRITICAL count exceeds the allowed maximum.',
-    },
-    {
-      rule_id: 'max_high',
-      passed: false,
-      actual: 21,
-      expected: 5,
-      reason: 'HIGH count exceeds the allowed maximum.',
-    },
-  ],
-  created_at: version.created_at,
-  error_code: null,
-  error_details: null,
+const pad = (value: number) => String(value).padStart(2, '0');
+/** 25 findings in the first of 45 packages, and one in each of the others. */
+const findings: Finding[] = [
+  ...Array.from({ length: 25 }, (_, index) => ({
+    ...sampleFinding,
+    package_name: 'package-01',
+    vulnerability_id: `CVE-2023-${pad(index + 1)}`,
+    severity: index === 0 ? ('CRITICAL' as const) : ('MEDIUM' as const),
+    fixed_version: index < 5 ? '1.36.1-r29' : null,
+  })),
+  ...Array.from({ length: 44 }, (_, index) => ({
+    ...sampleFinding,
+    package_name: `package-${pad(index + 2)}`,
+    severity: 'LOW' as const,
+    fixed_version: index < 30 ? '2.0' : null,
+  })),
+];
+const minutesAgo = (minutes: number) =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
+/** Recent, because the page treats an old scan differently. */
+export const completedScan: ScanDetails = {
+  ...smallScan,
+  created_at: minutesAgo(3),
+  started_at: minutesAgo(2),
+  completed_at: minutesAgo(1),
+  vulnerabilities: summarize(findings),
 };
+/** The decision the API would save for this version. */
+const decide = (record: PolicyVersionRecord, newest: PolicyVersionRecord) =>
+  evaluation({
+    counts: summarize(findings).counts,
+    rule_snapshot: record.rules,
+    policy_version_id: record.policy_version_id,
+    version_number: record.version_number,
+    latest_policy_version_id: newest.policy_version_id,
+    latest_version_number: newest.version_number,
+  });
+export const failedCheck = decide(secondVersion, secondVersion);
 export interface ApiState {
+  scan: ScanDetails;
+  evaluations: EvaluationRecord[];
+  /** How long the saved checks take to load, in milliseconds. */
+  checksDelay: number;
+  /** The same for the versions of a policy. */
+  versionsDelay: number;
   progressStartedAt: number | null;
   progress: boolean;
   posts: { path: string; body: unknown }[];
-  error:
-    | 'malformed'
-    | 'unavailable'
-    | 'missing'
-    | 'sbom'
-    | 'evaluation'
-    | 'capacity'
-    | null;
+  error: 'malformed' | 'unavailable' | 'missing' | 'sbom' | 'capacity' | null;
   policies: PolicyRecord[];
   versions: PolicyVersionRecord[];
-  offPage: boolean;
 }
 export const test = base.extend<{ api: ApiState }>({
   api: async ({ page }, use) => {
     const state: ApiState = {
+      scan: completedScan,
+      evaluations: [failedCheck],
+      checksDelay: 0,
+      versionsDelay: 0,
       progressStartedAt: null,
       progress: false,
       posts: [],
       error: null,
       policies: [policy],
       versions: [secondVersion, version],
-      offPage: false,
     };
     const unhandled: string[] = [];
     await page.route('**/api/v1/**', async (route: Route) => {
@@ -79,8 +100,13 @@ export const test = base.extend<{ api: ApiState }>({
           contentType: 'application/json',
           body: JSON.stringify(body),
         });
-      const paged = (items: unknown[], total = items.length) =>
-        send({ items, total, limit, offset });
+      const paged = (items: unknown[]) =>
+        send({
+          items: items.slice(offset, offset + limit),
+          total: items.length,
+          limit,
+          offset,
+        });
       if (request.method() === 'POST')
         state.posts.push({ path, body: request.postDataJSON() });
       if (state.error === 'unavailable')
@@ -96,14 +122,14 @@ export const test = base.extend<{ api: ApiState }>({
         if (state.progress && state.progressStartedAt === null)
           state.progressStartedAt = Date.now();
         const elapsed = Date.now() - (state.progressStartedAt ?? Date.now());
-        const status = state.progress
-          ? elapsed < 1000
-            ? 'queued'
-            : elapsed < 4500
-              ? 'running'
-              : 'completed'
-          : 'completed';
-        return send({ ...completedScan, status });
+        if (state.progress && elapsed < 4500)
+          return send({
+            ...unfinishedScan,
+            status: elapsed < 1000 ? 'queued' : 'running',
+            created_at: minutesAgo(0),
+            started_at: minutesAgo(0),
+          });
+        return send(state.scan);
       }
       if (path === '/api/v1/scans') {
         if (request.method() === 'POST' && state.error === 'capacity')
@@ -128,49 +154,33 @@ export const test = base.extend<{ api: ApiState }>({
           },
         ]);
       }
-      if (path === `/api/v1/scans/${scanId}/findings`) {
-        const severity = url.searchParams.get('severity');
-        return send({
-          items: [
-            {
-              ...sampleFinding,
-              package_name: offset ? 'second-package' : 'first-package',
-              severity: severity ?? 'HIGH',
-            },
-          ],
-          total: severity ? 1 : 21,
-          limit,
-          offset,
-          mock: false,
-        });
-      }
+      if (path === `/api/v1/scans/${scanId}/packages`)
+        return send(packagesResponse(findings, url.searchParams));
+      if (path === `/api/v1/scans/${scanId}/findings`)
+        return send(findingsResponse(findings, url.searchParams));
       if (path === `/api/v1/scans/${scanId}/sbom/metadata`)
-        return send({
-          ...availableSbom,
-          ...(state.error === 'sbom'
-            ? {
-                status: 'failed',
-                error_code: 'generation_failed',
-                error_details: 'SBOM generation failed',
-              }
-            : {}),
-        });
+        return send(
+          state.error === 'sbom' ? failedSbom('sbom_timeout') : availableSbom,
+        );
       if (path === `/api/v1/scans/${scanId}/sbom`)
         return route.fulfill({
           contentType: 'application/json',
           body: sbomBytes,
         });
       if (path === `/api/v1/scans/${scanId}/evaluations`) {
-        const record =
-          state.error === 'evaluation'
-            ? {
-                ...evaluation,
-                outcome: 'error',
-                error_code: 'invalid_evidence',
-                error_details: 'Saved evidence is invalid.',
-              }
-            : evaluation;
-        return request.method() === 'POST' ? send(record) : paged([record]);
+        if (request.method() !== 'POST') {
+          await new Promise((done) => setTimeout(done, state.checksDelay));
+          return paged(state.evaluations);
+        }
+        const { policy_version_id } = request.postDataJSON();
+        const saved = decide(
+          state.versions.find(
+            (item) => item.policy_version_id === policy_version_id,
+          )!,
+          state.versions[0],
+        );
+        state.evaluations = [saved];
+        return send(saved);
       }
       if (path === '/api/v1/policies') {
         if (request.method() === 'POST') {
@@ -179,11 +189,12 @@ export const test = base.extend<{ api: ApiState }>({
           state.versions = [{ ...version, rules: body.rules }];
           return send(state.versions[0], 201);
         }
-        return state.offPage
-          ? paged(offset ? state.policies : [], 21)
-          : paged(state.policies);
+        return paged(state.policies);
       }
-      if (path === `/api/v1/policies/${policy.policy_id}/versions`) {
+      const owner = state.policies.find(
+        (item) => path === `/api/v1/policies/${item.policy_id}/versions`,
+      );
+      if (owner) {
         if (request.method() === 'POST') {
           const record = {
             ...secondVersion,
@@ -192,9 +203,10 @@ export const test = base.extend<{ api: ApiState }>({
           state.versions = [record, ...state.versions];
           return send(record, 201);
         }
-        return state.offPage
-          ? paged(offset ? [version] : [secondVersion], 21)
-          : paged(state.versions);
+        await new Promise((done) => setTimeout(done, state.versionsDelay));
+        return paged(
+          state.versions.filter((item) => item.policy_id === owner.policy_id),
+        );
       }
       unhandled.push(path);
       return route.abort();
