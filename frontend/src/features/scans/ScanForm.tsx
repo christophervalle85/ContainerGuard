@@ -3,14 +3,17 @@ import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../../api/client';
 import { submitScan } from '../../api/scans';
-import { isSupportedImageReference } from './reference';
+import { isSupportedImageReference, MAX_REFERENCE_LENGTH } from './reference';
 
 export function ScanForm({
+  image = '',
   onHistoryRefresh,
 }: {
+  image?: string;
   onHistoryRefresh: () => void;
 }) {
-  const [reference, setReference] = useState('');
+  const [reference, setReference] = useState(image);
+  const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -21,6 +24,11 @@ export function ScanForm({
     },
     [],
   );
+  useEffect(() => {
+    if (!image) return;
+    input.current?.focus();
+    input.current?.setSelectionRange(image.length, image.length);
+  }, [image]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (active.current) return;
@@ -76,12 +84,13 @@ export function ScanForm({
         <div className="field-group">
           <label htmlFor="image-reference">Image reference</label>
           <input
+            ref={input}
             id="image-reference"
             name="image_reference"
             type="text"
             value={reference}
             required
-            maxLength={512}
+            maxLength={MAX_REFERENCE_LENGTH}
             placeholder="docker.io/library/alpine:3.20.0"
             autoCapitalize="none"
             autoCorrect="off"

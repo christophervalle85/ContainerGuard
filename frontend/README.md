@@ -2,9 +2,11 @@
 
 The browser interface lives here. The Scans view submits real image scans and
 shows paginated saved history, with explicit refresh and links to each scan.
-The detail view follows scan progress, shows saved image identity and scanner
-metadata, and lets you inspect findings and download the saved SBOM. The
-Policies view manages policies and their immutable versions. The scan view also evaluates explicit policy versions and explains saved decisions.
+The scan page follows progress, then answers first: does the image meet your
+policy, why, and what to do next. Below the answer it lists vulnerable packages
+with their fixes, the saved policy checks, and the scan record with the
+downloadable software list (SBOM). The Policies view manages policies and their
+immutable versions.
 
 ## Run locally
 
@@ -57,14 +59,19 @@ installed dependency tree.
   deadlines, cancellation, and safe errors. Unvalidated JSON stays `unknown`;
   Zod validates it before a screen receives a typed value. Downloads use a
   separate helper that preserves the saved bytes.
-- `src/features/scans/`: image submission, saved history, and scan details.
-  `useScanDetails` owns status observation; `ScanIdentity` displays the saved
-  identifiers, timestamps, and scanner metadata. `FindingsSection` and
-  `SbomSection` load their own evidence without extra scan-status polling. Requests are cancelled when
-  you leave a view; late responses cannot replace the current page.
+- `src/features/scans/`: image submission, saved history, and the scan page.
+  `useScanDetails` follows the scan's status. `answer.ts` decides what the box at
+  the top says; the wording of policies, packages, dates, and numbers is in
+  `policyWording.ts`, `packageWording.ts`, and `format.ts`. `CompletedScan` holds
+  the tabs. The saved policy checks, the first page of packages, and the software
+  list's metadata load with the page, whichever tab is open. Each package's
+  vulnerabilities load when you open it. Requests are cancelled when you leave a view; late responses cannot replace
+  the current page.
 - `src/features/policies/`: paginated policies and version history, creation
   forms, reusable rule fields, and saved rule summaries.
-- `src/components/`: shared pagination and text status labels.
+- `src/hooks/`: loading data and showing the current time.
+- `src/components/`: shared pagination, tabs, icons, status labels, and the
+  message with **Try again** for a part that did not load.
 - `src/styles/`: shared colors, spacing, typography, and keyboard focus styles.
 - `tests/`: test setup and reusable fixture data.
 
@@ -79,10 +86,13 @@ Make sure the API and worker containers are running. In the Scans view, enter
 `docker.io/library/alpine:3.20.0` and choose **Submit scan**. The API saves the
 submission and queues its work; the browser opens the returned scan ID and
 follows its status automatically. A completed scan means processing finished,
-not that the image has no vulnerabilities. The detail view shows the saved
-digest, platform, scanner version, and timestamps in UTC. Copy actions preserve
-the entire ID or digest, and the expandable database metadata shows what was
-recorded for that scan.
+not that the image has no vulnerabilities. The **Details** tab shows the saved
+digest, platform, scanner version, and times in your own time zone. Copy actions
+preserve the entire ID or digest.
+
+**Scan again** and **Scan a newer version** open the Scans view with the image
+already filled in (`/scans?image=…`). Nothing is submitted until you choose
+**Submit scan**.
 
 History loads one page at a time. Its `limit` and `offset` are stored in the URL,
 so a refresh or shared local link opens the same page. Changing the page size
@@ -94,42 +104,51 @@ automatically. Check history before submitting the same request again.
 
 ## Status observation
 
-Only the detail view checks status automatically. It waits three seconds after
-an unfinished scan response before making the next request, so slow requests do
-not overlap. Checking stops on completion, execution failure, a request error,
-or ten minutes of elapsed observation. Individual requests have a fifteen-second
-timeout. Hiding the tab pauses its requests but does not reset the ten-minute
-limit.
+Only the scan page checks status automatically. It waits three seconds after an
+unfinished scan response before making the next request, so slow requests do not
+overlap. The wait grows to 5 seconds after one minute, 15 seconds after five
+minutes, and 60 seconds after half an hour. Checking stops when the scan
+completes or fails, or when it no longer exists. Individual requests have a
+fifteen-second timeout. A hidden tab makes no requests and checks at once when
+you return to it.
 
-Reload the page to start a fresh observation window after a connection error or
-the ten-minute limit. The view preserves its last loaded status when automatic
-checks stop. An API outage does not mean the scan itself failed. Legacy sample
-records are explicitly marked as fictional.
+If a check fails after the scan was loaded once, the page says when it lost
+contact, keeps the last loaded status, and keeps trying. It updates by itself
+after it reconnects. If the first request fails, the page stops and offers
+**Try again**. An API outage does not mean the scan itself failed. Legacy sample records are explicitly marked
+as fictional.
 
 Leaving the page cancels its requests and timers. This cancels browser
 observation only: it does not cancel the worker's job or change the saved scan
 status. Refreshing this view never submits another scan.
 
+A scan that is still waiting or running after 30 minutes gets an explanation and
+a pointer to
+[recovering an interrupted scan](../README.md#recover-an-interrupted-scan).
+
 ## Review findings and the SBOM
 
-On a completed scan, use **Severity** to filter the saved findings. Filtering
-and pagination happen in the API, so the total reflects all matching records,
-not just the rows visible on the page. The total counts finding occurrences:
-the same CVE may affect several packages. An absent fixed version is shown as
-**No known fix**.
+The **Vulnerabilities** tab lists one row per vulnerable package, most severe
+first. Filter by severity or by **Has a fix**; filtering and pagination happen in
+the API, and the number on each filter counts all matching findings, not just the
+visible rows. The numbers count saved findings, so the same CVE counts again for
+each package it affects and for each place where that package is installed. Open a
+package to load its vulnerabilities, 20 at a time. **Next page** and
+**Previous page** take you to the start of the list.
 
-The detail URL keeps the findings severity, limit, and offset. Changing severity
-or page size returns to the first page. An unfinished or failed scan gets an
-explanation instead of an empty result that could suggest it has no findings.
+The URL keeps the open tab, the filters, and the page. Changing a filter returns
+to the first page. An unfinished or failed scan gets an explanation instead of an
+empty list that could suggest it has no findings. So does a scan in which the
+scanner recognised no packages: that is not a clean result.
 
-The SBOM section loads only metadata until you choose **Download SBOM**. It
-shows whether the artifact is pending, available, failed, or was not generated.
-An SBOM failure is separate from scan execution and does not hide vulnerability
-findings. Likewise, a request error in either section leaves the other sections
-available.
+The **Details** tab shows the software list's metadata. The list itself is loaded
+only when you choose **Download software list**. The tab says when the list was not saved or could not be
+made. That is separate from the scan itself and does not hide vulnerability
+findings. Likewise, a request error in one part leaves the others available.
 
 Downloads use `<scan-id>.cdx.json` and preserve the original saved bytes. After
-downloading, compare the file's checksum with **SHA-256 checksum** in the view:
+downloading, compare the file's checksum with **Software list checksum** in the
+view:
 
 ```bash
 shasum -a 256 "$HOME/Downloads/<scan-id>.cdx.json"
@@ -171,17 +190,56 @@ saved the request. The browser never automatically retries a creation POST.
 
 ### Policy evaluations
 
-Open a completed real scan and choose a policy, then a specific version. The
-preview shows that version's rules; nothing is submitted until you press
-**Evaluate scan**. Policies and versions have separate pagination.
+Open a completed real scan and choose a policy in the box at the top or in the
+**Policy checks** tab. A policy you haven't used for this scan comes first, with
+its newest version; if it has older versions, a second menu offers them. The rules
+are shown with the menu, and nothing is submitted until you press
+**Check against policy**. A version that already has a result shows that result
+instead of the button.
 
-A policy failure means the evidence exceeded the selected rules. An evaluation
-error means the saved evidence could not be evaluated. Both differ from a failed
-HTTP request. Results include the saved rule snapshot, all severity counts, rule
-explanations, and full identities. Later policy versions do not rewrite them.
-Repeated submissions for the same scan/version return the original decision.
-If a response is lost, check saved evaluations before submitting again; the
-server may already have saved it. Evaluation history is paginated separately.
+The box at the top leads with the decision that needs attention: a failed check
+before one without an answer, and that before a pass. It is green only for a pass
+on the policy's newest version, from a scan of 30 days or less. Whatever the
+result, the box also says when the operating system no longer gets security
+updates or that was not recorded, when the policy allows critical, high or
+unknown-severity vulnerabilities that the scan found, when the scan is more than
+30 days old, and when the policy has a newer version. It suggests one next step.
+While any current check has no answer, that step is to scan the image again, even
+when a failed check leads the box.
+
+Results of other policies follow in the same box. Each one says when its policy
+has changed since the check. When the leading policy isn't met, a policy that is
+met also says which vulnerabilities it allows. Neither applies when a check has no
+answer: the box then only names the version, if it isn't the newest one.
+
+- "Doesn't meet" means that at least one rule failed: there are more
+  vulnerabilities than the policy allows, or it requires a software list and the
+  scan has none.
+- "No answer" means the saved evidence could not be evaluated, which is neither a
+  pass nor a fail. It differs from a failed HTTP request. Every check of a scan uses
+  the same saved evidence, so the box then says not to rely on any other result
+  either, and no pass is green. A failed check still leads the box, with the same
+  warning about its own result.
+- "Nothing to check" means the scanner recognised no packages in the image. That
+  is not a pass or a fail either.
+
+The tab lists every saved check with the result for each rule. Its passes follow
+the same rule as the box: one that no longer counts says "Met" in grey, not
+"Meets" in green, and so do its rules. When the scan is more than 30 days old,
+the date of each check is followed by the scan's age. On such a scan, or when
+another check has no answer, the rules that a failed check did meet are grey too.
+
+Later policy versions do not rewrite saved checks. **A newer version exists**
+marks a check whose policy has changed since. **Made under older rules** marks a
+pass from before images without recognised packages were left without a result.
+Don't rely on it.
+
+Checking the same scan and version again returns the original decision, unless
+ContainerGuard's own way of deciding has changed since. Then a new decision is
+saved, and the original stays in the list. If the reply to a check is lost, the
+page reads the saved checks once more and shows the result if it is there. If a
+check fails after you chose another policy, the message names the policy and
+version that failed. It goes away when a new check starts.
 
 ### Run the built dashboard with Compose
 
@@ -219,10 +277,11 @@ fixed API responses and reject unexpected API requests; they never submit work
 to your real database, Redis queue, or public registries. API interception covers
 only `/api/v1/`, so the browser still loads the actual React app and assets.
 
-The suite checks scan submission/progress, filtering/paging, exact SBOM download
-bytes, policy creation/version history, explicit evaluation and saved snapshots,
-direct-route reload, keyboard focus, and narrow-screen overflow. It also checks
-malformed/missing/unavailable API responses, failed SBOM generation, and evaluation
+The suite checks scan submission/progress, reconnecting, filtering/paging, exact
+SBOM download bytes, policy creation/version history, policy checks, direct-route
+reload, keyboard use of tabs and packages, text contrast and size, touch target
+size, and narrow-screen overflow. It also checks malformed/missing/unavailable
+API responses, failed SBOM generation, and evaluation
 errors. These are browser tests against fixtures; live persistence and Nginx
 routing remain separate Compose checks. The keyboard/layout checks are focused
 checks, not a complete accessibility audit.

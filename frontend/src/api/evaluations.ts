@@ -1,11 +1,6 @@
-import { parseResponse, pageQuery, requestJson } from './client';
+import { allPages, parseResponse, pageQuery, requestJson } from './client';
 import { evaluationSchema, evaluationPageSchema } from './types';
-import type {
-  PageRequest,
-  EvaluationRequest,
-  EvaluationRecord,
-  EvaluationPage,
-} from './types';
+import type { EvaluationRequest, EvaluationRecord } from './types';
 export function evaluateScan(
   id: string,
   body: EvaluationRequest,
@@ -17,14 +12,16 @@ export function evaluateScan(
     (value) => parseResponse(evaluationSchema, value),
   );
 }
+/** Every saved decision, the ones that count now first. */
 export function listEvaluations(
   id: string,
-  page: PageRequest,
   signal?: AbortSignal,
-): Promise<EvaluationPage> {
-  return requestJson(
-    `/api/v1/scans/${encodeURIComponent(id)}/evaluations?${pageQuery(page)}`,
-    { signal },
-    (value) => parseResponse(evaluationPageSchema, value),
+): Promise<EvaluationRecord[]> {
+  return allPages((page) =>
+    requestJson(
+      `/api/v1/scans/${encodeURIComponent(id)}/evaluations?${pageQuery(page)}&sort=leading`,
+      { signal },
+      (value) => parseResponse(evaluationPageSchema, value),
+    ),
   );
 }

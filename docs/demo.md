@@ -8,21 +8,25 @@ its age also illustrates why completed scanning is not a security verdict.
 1. In **Scans**, submit that reference. Watch queued become running and then
    completed. The API remains available while the worker scans. A fresh scanner
    cache needs an initial database download.
-2. Review the scan's digest, platform, scanner version, and timestamp. Open
-   **Findings**, filter a severity, and page through the saved occurrences.
-   Counts can change as vulnerability data changes.
-3. Open **SBOM** and download the original CycloneDX JSON. Compare its checksum
+2. In the **Vulnerabilities** tab, filter a severity, page through the packages,
+   and open one to see its vulnerabilities. A later scan can count differently, as
+   vulnerability data changes. Open **Details** for the scan's digest, platform,
+   scanner version, and times.
+3. In **Details**, choose **Download software list** to get the original CycloneDX
+   JSON (the SBOM). Compare its checksum
    with `shasum -a 256 /path/to/download.json` (or `sha256sum` on Linux).
    The checksum verifies saved bytes, not inventory completeness or authenticity.
 4. In **Policies**, create a named policy with max critical 0, max high 5, required
    SBOM, and unknown severity set to fail. Create a second version with max high
    0. Both versions remain visible; editing does not overwrite the first.
-5. Return to the completed scan's **Evaluations** section. Explicitly select the
-   policy and a version, inspect its rules, then choose **Evaluate scan**.
-   A failed policy is an explained decision about the saved evidence, not a failed
-   scanner job. Compare the outcomes for the two versions.
-6. Evaluate the same version again and inspect its saved record: ID, timestamp,
-   rule snapshot, and result remain unchanged. Refreshing retrieves saved evidence.
+5. Return to the completed scan's **Policy checks** tab. Select the policy and
+   version 1, read its rules, then choose **Check against policy**. The tab says
+   that a newer version exists; choose **Check version 2**. A policy that isn't met
+   is an explained decision about the saved evidence, not a failed scanner job.
+   Compare the outcomes for the two versions.
+6. Select either version again: the menu shows its saved result instead of the
+   button. Refresh the page: the checks, their times, and their rules remain
+   unchanged.
 7. Recreate the application containers using the README's update sequence.
    The scan, findings, artifact, policy versions, and evaluations remain in
    PostgreSQL. Download the same SBOM and compare its checksum again.

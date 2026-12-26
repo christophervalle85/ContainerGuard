@@ -1,154 +1,109 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { getScan } from '../../api/scans';
 import type { ScanDetails } from '../../api/types';
 
-const POLL_DELAY_MS = 3000;
-const OBSERVATION_LIMIT_MS = 600000;
-type PauseReason = 'hidden' | 'deadline' | 'error' | null;
 interface Snapshot {
   scanId: string;
-  detail: ScanDetails | null;
-  error: ApiError | null;
-  pause: PauseReason;
-  checkedAt: Date | null;
+  scan: ScanDetails | null;
+  problem: 'not-found' | 'not-loaded' | null;
+  lostContactAt: Date | null;
 }
-function subscribeVisibility(notify: () => void) {
-  document.addEventListener('visibilitychange', notify);
-  return () => document.removeEventListener('visibilitychange', notify);
+function isFinished(scan: ScanDetails) {
+  return scan.status === 'completed' || scan.status === 'failed';
 }
-function isHidden() {
-  return document.visibilityState === 'hidden';
-}
-function isTerminal(detail: ScanDetails | null) {
-  return detail?.status === 'completed' || detail?.status === 'failed';
+/** Most scans end within a minute, so checks slow down after that. */
+export function pollDelay(watchedMs: number) {
+  if (watchedMs < 60_000) return 3_000;
+  if (watchedMs < 5 * 60_000) return 5_000;
+  if (watchedMs < 30 * 60_000) return 15_000;
+  return 60_000;
 }
 
+/** Load a scan and follow it until it finishes. Pauses while the tab is hidden. */
 export function useScanDetails(scanId: string) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const hidden = useSyncExternalStore(
-    subscribeVisibility,
-    isHidden,
-    () => false,
-  );
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let active = true;
+    const startedAt = Date.now();
     let stopped = false;
+    let loaded = false;
     let controller: AbortController | null = null;
-    let pollTimer: ReturnType<typeof setTimeout> | undefined;
-    const expiresAt = Date.now() + OBSERVATION_LIMIT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     function cancelPending() {
-      clearTimeout(pollTimer);
+      clearTimeout(timer);
       controller?.abort();
       controller = null;
     }
-    function stop() {
-      stopped = true;
+    function checkLater() {
+      timer = setTimeout(() => void check(), pollDelay(Date.now() - startedAt));
+    }
+    async function check() {
+      if (stopped || document.visibilityState === 'hidden') return;
       cancelPending();
-      clearTimeout(deadlineTimer);
-    }
-    function finishWindow() {
-      if (!active || stopped) return;
-      stop();
-      setSnapshot((previous) => ({
-        scanId,
-        detail: previous?.scanId === scanId ? previous.detail : null,
-        checkedAt: previous?.scanId === scanId ? previous.checkedAt : null,
-        error: null,
-        pause: 'deadline',
-      }));
-    }
-    async function load() {
-      if (!active || stopped || isHidden() || controller) return;
-      if (Date.now() >= expiresAt) {
-        finishWindow();
-        return;
-      }
       const current = new AbortController();
       controller = current;
       try {
-        const detail = await getScan(scanId, current.signal);
-        if (
-          !active ||
-          stopped ||
-          controller !== current ||
-          current.signal.aborted
-        )
-          return;
-        if (Date.now() >= expiresAt) {
-          finishWindow();
-          return;
-        }
+        const scan = await getScan(scanId, current.signal);
+        if (stopped || controller !== current) return;
         controller = null;
-        setSnapshot({
-          scanId,
-          detail,
-          error: null,
-          pause: null,
-          checkedAt: new Date(),
-        });
-        if (isTerminal(detail)) stop();
-        else
-          pollTimer = setTimeout(() => {
-            void load();
-          }, POLL_DELAY_MS);
+        loaded = true;
+        setSnapshot({ scanId, scan, problem: null, lostContactAt: null });
+        if (isFinished(scan)) stopped = true;
+        else checkLater();
       } catch (error) {
-        if (
-          !active ||
-          stopped ||
-          controller !== current ||
-          current.signal.aborted
-        )
-          return;
-        if (Date.now() >= expiresAt) {
-          finishWindow();
+        if (stopped || controller !== current) return;
+        controller = null;
+        // The API answers 422 when the address holds no valid scan ID.
+        const notFound =
+          error instanceof ApiError &&
+          (error.status === 404 || error.status === 422);
+        if (notFound || !loaded) {
+          stopped = true;
+          setSnapshot({
+            scanId,
+            scan: null,
+            problem: notFound ? 'not-found' : 'not-loaded',
+            lostContactAt: null,
+          });
           return;
         }
-        controller = null;
-        stop();
-        const safeError =
-          error instanceof ApiError
-            ? error
-            : new ApiError('Could not load the scan status.');
-        setSnapshot((previous) => ({
-          scanId,
-          detail: previous?.scanId === scanId ? previous.detail : null,
-          checkedAt: previous?.scanId === scanId ? previous.checkedAt : null,
-          error: safeError,
-          pause: 'error',
-        }));
+        setSnapshot(
+          (previous) =>
+            previous && {
+              ...previous,
+              lostContactAt: previous.lostContactAt ?? new Date(),
+            },
+        );
+        checkLater();
       }
     }
     function visibilityChanged() {
-      if (!active || stopped) return;
-      if (Date.now() >= expiresAt) finishWindow();
-      else if (isHidden()) cancelPending();
-      else void load();
+      if (stopped) return;
+      if (document.visibilityState === 'hidden') cancelPending();
+      else void check();
     }
-    const deadlineTimer = setTimeout(finishWindow, OBSERVATION_LIMIT_MS);
     document.addEventListener('visibilitychange', visibilityChanged);
-    void load();
+    void check();
     return () => {
-      active = false;
-      stop();
+      stopped = true;
+      cancelPending();
       document.removeEventListener('visibilitychange', visibilityChanged);
     };
-  }, [scanId]);
+  }, [scanId, attempt]);
 
-  // Keep the latest observed record, but never carry it to another scan.
+  const retry = useCallback(() => {
+    setSnapshot(null);
+    setAttempt((value) => value + 1);
+  }, []);
+  // Never carry one scan's record over to another.
   const current = snapshot?.scanId === scanId ? snapshot : null;
-  const detail = current?.detail ?? null;
-  const error = current?.error ?? null;
-  const pause = current?.pause ?? null;
-  const observationPaused: PauseReason =
-    pause ?? (hidden && !isTerminal(detail) ? 'hidden' : null);
   return {
-    detail,
-    loading: !detail && !error && !pause,
-    error,
-    observationPaused,
-    checkedAt: current?.checkedAt ?? null,
+    scan: current?.scan ?? null,
+    problem: current?.problem ?? null,
+    lostContactAt: current?.lostContactAt ?? null,
+    retry,
   };
 }

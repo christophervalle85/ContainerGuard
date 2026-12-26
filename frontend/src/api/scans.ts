@@ -4,6 +4,7 @@ import {
   scanDetailsSchema,
   scanHistorySchema,
   findingPageSchema,
+  packagePageSchema,
 } from './types';
 import type {
   ScanAccepted,
@@ -11,6 +12,8 @@ import type {
   ScanHistory,
   ScanSubmission,
   FindingPage,
+  PackagePage,
+  PackageRecord,
   PageRequest,
   Severity,
 } from './types';
@@ -42,14 +45,43 @@ export function getScan(
     (value) => parseResponse(scanDetailsSchema, value),
   );
 }
-export function listFindings(
+export interface FindingFilters {
+  severity?: Severity;
+  hasFix?: boolean;
+}
+function filterQuery(page: PageRequest, filters: FindingFilters) {
+  const query = new URLSearchParams(pageQuery(page));
+  if (filters.severity) query.set('severity', filters.severity);
+  if (filters.hasFix) query.set('has_fix', 'true');
+  return query;
+}
+export function listPackages(
   id: string,
-  page: PageRequest & { severity?: Severity },
+  page: PageRequest,
+  filters: FindingFilters,
+  signal?: AbortSignal,
+): Promise<PackagePage> {
+  return requestJson(
+    `/api/v1/scans/${encodeURIComponent(id)}/packages?${filterQuery(page, filters)}`,
+    { signal },
+    (value) => parseResponse(packagePageSchema, value),
+  );
+}
+export function listPackageFindings(
+  id: string,
+  item: Pick<
+    PackageRecord,
+    'package_type' | 'package_name' | 'installed_version'
+  >,
+  page: PageRequest,
+  filters: FindingFilters,
   signal?: AbortSignal,
 ): Promise<FindingPage> {
-  const query =
-    pageQuery(page) +
-    (page.severity ? `&severity=${encodeURIComponent(page.severity)}` : '');
+  const query = filterQuery(page, filters);
+  query.set('sort', 'severity');
+  query.set('package_type', item.package_type);
+  query.set('package_name', item.package_name);
+  query.set('installed_version', item.installed_version);
   return requestJson(
     `/api/v1/scans/${encodeURIComponent(id)}/findings?${query}`,
     { signal },

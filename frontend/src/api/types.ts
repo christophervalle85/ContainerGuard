@@ -1,10 +1,19 @@
 import { z } from 'zod';
+import { safeHttpsUrl } from './referenceUrl';
 
 const id = z.uuid();
 const date = z.iso.datetime({ offset: true });
 const nullableText = z.string().nullable();
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const nonnegative = z.number().int().nonnegative();
+const countsSchema = z.object({
+  CRITICAL: nonnegative,
+  HIGH: nonnegative,
+  MEDIUM: nonnegative,
+  LOW: nonnegative,
+  UNKNOWN: nonnegative,
+});
+export type SeverityCounts = z.infer<typeof countsSchema>;
 export const scanStatusSchema = z.enum([
   'queued',
   'running',
@@ -30,7 +39,7 @@ export const scanRecordSchema = z.object({
   image_reference: z.string(),
   status: scanStatusSchema,
 });
-export const scanDetailsSchema = scanRecordSchema.extend({
+const anyScanSchema = scanRecordSchema.extend({
   created_at: date,
   started_at: date.nullable(),
   completed_at: date.nullable(),
@@ -40,8 +49,28 @@ export const scanDetailsSchema = scanRecordSchema.extend({
   scanner_version: nullableText,
   scanner_database_metadata: z.record(z.string(), z.unknown()).nullable(),
   error_details: nullableText,
+  failure_code: nullableText,
+  package_count: nonnegative.nullable(),
+  operating_system: z
+    .object({
+      family: nullableText,
+      version: nullableText,
+      support_ended: z.boolean(),
+    })
+    .nullable(),
+  vulnerabilities: z
+    .object({
+      total: nonnegative,
+      with_fix: nonnegative,
+      counts: countsSchema,
+    })
+    .nullable(),
   mock: z.boolean(),
 });
+// Without its totals, a completed scan would look like one without findings.
+export const scanDetailsSchema = anyScanSchema.refine(
+  (scan) => scan.status !== 'completed' || scan.vulnerabilities !== null,
+);
 export const scanAcceptedSchema = z.object({
   scan_id: id,
   status: scanStatusSchema,
@@ -49,11 +78,15 @@ export const scanAcceptedSchema = z.object({
 });
 export const findingSchema = z.object({
   vulnerability_id: z.string(),
+  package_type: z.string(),
   package_name: z.string(),
+  package_path: nullableText,
   installed_version: z.string(),
   fixed_version: nullableText,
   severity: severitySchema,
   title: z.string(),
+  // An unusable link becomes null, so one bad value can't reject the page.
+  reference_url: z.unknown().optional().transform(safeHttpsUrl),
 });
 function page<T extends z.ZodType>(item: T) {
   return z
@@ -69,11 +102,33 @@ export const scanHistorySchema = page(scanRecordSchema);
 export const findingPageSchema = page(findingSchema).extend({
   mock: z.boolean(),
 });
+export const packageSchema = z.object({
+  package_type: z.string(),
+  package_name: z.string(),
+  installed_version: z.string(),
+  counts: countsSchema,
+  total: nonnegative,
+  with_fix: nonnegative,
+  fix_versions: z.array(z.string()),
+  fixed_version: nullableText,
+  locations: z.array(z.string()),
+});
+export const packagePageSchema = page(packageSchema).extend({
+  facets: z.object({
+    counts: countsSchema,
+    total: nonnegative,
+    with_fix: nonnegative,
+  }),
+  mock: z.boolean(),
+});
 export type ScanRecord = z.infer<typeof scanRecordSchema>;
 export type ScanDetails = z.infer<typeof scanDetailsSchema>;
 export type ScanAccepted = z.infer<typeof scanAcceptedSchema>;
 export type ScanHistory = z.infer<typeof scanHistorySchema>;
+export type Finding = z.infer<typeof findingSchema>;
 export type FindingPage = z.infer<typeof findingPageSchema>;
+export type PackageRecord = z.infer<typeof packageSchema>;
+export type PackagePage = z.infer<typeof packagePageSchema>;
 export interface ScanSubmission {
   image_reference: string;
 }
@@ -124,22 +179,19 @@ const ruleExplanationSchema = z.object({
   expected: ruleValue,
   reason: z.string(),
 });
-const countsSchema = z.object({
-  CRITICAL: nonnegative,
-  HIGH: nonnegative,
-  MEDIUM: nonnegative,
-  LOW: nonnegative,
-  UNKNOWN: nonnegative,
-});
 export const evaluationSchema = z.object({
   evaluation_id: id,
   scan_id: id,
   policy_id: id,
+  policy_name: z.string(),
   policy_version_id: id,
   version_number: z.number().int().positive(),
+  current: z.boolean(),
+  latest_policy_version_id: id,
+  latest_version_number: z.number().int().positive(),
   rule_snapshot: policyRulesSchema,
   evaluator_version: z.number().int().positive(),
-  outcome: z.enum(['passed', 'failed', 'error']),
+  outcome: z.enum(['passed', 'failed', 'error', 'nothing_to_check']),
   counts: countsSchema,
   rules: z.array(ruleExplanationSchema),
   created_at: date,
@@ -149,7 +201,6 @@ export const evaluationSchema = z.object({
 export const evaluationPageSchema = page(evaluationSchema);
 export type RuleExplanation = z.infer<typeof ruleExplanationSchema>;
 export type EvaluationRecord = z.infer<typeof evaluationSchema>;
-export type EvaluationPage = z.infer<typeof evaluationPageSchema>;
 export interface EvaluationRequest {
   policy_version_id: string;
 }

@@ -192,3 +192,17 @@ export function pageQuery({
     offset: String(offset),
   }).toString();
 }
+/** Read a whole list, one page after another. */
+export async function allPages<T>(
+  load: (page: {
+    limit: number;
+    offset: number;
+  }) => Promise<{ items: T[]; total: number }>,
+): Promise<T[]> {
+  const items: T[] = [];
+  for (;;) {
+    const page = await load({ limit: 100, offset: items.length });
+    items.push(...page.items);
+    if (page.items.length === 0 || items.length >= page.total) return items;
+  }
+}

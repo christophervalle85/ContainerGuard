@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isSupportedImageReference } from './reference';
+import {
+  imageRepository,
+  isSupportedImageReference,
+  scanFormPath,
+  shortImageName,
+} from './reference';
 
 describe('supported image references', () => {
   it.each([
@@ -21,5 +26,25 @@ describe('supported image references', () => {
     'docker.io/' + 'a'.repeat(500) + ':tag',
   ])('rejects %s', (value) => {
     expect(isSupportedImageReference(value)).toBe(false);
+  });
+});
+
+describe('image names', () => {
+  it.each([
+    ['docker.io/library/nginx:1.14.2', 'nginx:1.14.2'],
+    ['docker.io/grafana/grafana:11.0.0', 'grafana/grafana:11.0.0'],
+  ])('shortens %s', (reference, expected) => {
+    expect(shortImageName(reference)).toBe(expected);
+  });
+  it('separates the repository from the tag', () => {
+    expect(imageRepository('docker.io/library/nginx:1.14.2')).toBe(
+      'docker.io/library/nginx',
+    );
+  });
+  it('keeps a whole reference inside one query parameter', () => {
+    const image = 'docker.io/a&b=c#d:1 +2';
+    const url = new URL(scanFormPath(image), 'http://dashboard.test');
+    expect([...url.searchParams]).toEqual([['image', image]]);
+    expect(url.hash).toBe('');
   });
 });

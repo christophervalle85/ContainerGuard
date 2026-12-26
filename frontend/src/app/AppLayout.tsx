@@ -22,7 +22,7 @@ export function AppLayout() {
         <Outlet />
       </main>
       <footer className="app-footer">
-        Container image scans, evidence, and policy decisions.
+        Container image scans and policy checks.
       </footer>
     </div>
   );

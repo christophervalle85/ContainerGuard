@@ -148,9 +148,9 @@ Compose serves its separately built dashboard on port 8080; host edits need a
 frontend rebuild to appear there. The [dashboard guide](frontend/README.md)
 covers configuration, screen behavior, browser tests, and troubleshooting.
 
-Scan details check unfinished work three seconds after each successful response,
-stop on an error or after ten minutes, and pause while the tab is hidden.
-Reloading reads the existing scan and starts another observation window; it
+The scan page checks an unfinished scan by itself, every three seconds at first
+and less often later, until it completes or fails. It keeps trying after an
+error and pauses while the tab is hidden. Reloading reads the existing scan; it
 neither submits a job nor cancels one. If a POST response is lost, check saved
 history before submitting again: the original request may have succeeded.
 

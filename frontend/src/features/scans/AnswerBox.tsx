@@ -1,0 +1,98 @@
+import { useId } from 'react';
+import type { ReactNode, Ref } from 'react';
+import { Link } from 'react-router';
+import { focusContainer } from '../../components/focus';
+import { Icon } from '../../components/Icon';
+import type { Answer } from './answer';
+import { CheckButton, CheckProblem } from './CheckButton';
+import type { PolicyCheck } from './usePolicyCheck';
+
+export function AnswerBox({
+  answer,
+  onRetry,
+  check,
+  children,
+  ref,
+}: {
+  answer: Answer;
+  onRetry?: () => void;
+  /** Needed for an answer that offers a check. */
+  check?: PolicyCheck;
+  children?: ReactNode;
+  ref?: Ref<HTMLElement>;
+}) {
+  const heading = useId();
+  const { action } = answer;
+  const recheck = check &&
+    action &&
+    'versionId' in action && {
+      check,
+      versionId: action.versionId,
+      place: 'box' as const,
+    };
+  return (
+    <section
+      ref={ref}
+      className={`verdict verdict-${answer.tone}`}
+      aria-labelledby={heading}
+      tabIndex={-1}
+    >
+      <h2 id={heading}>
+        {answer.icon === 'pulse' ? (
+          <span className="pulse" aria-hidden="true" />
+        ) : (
+          <Icon name={answer.icon} />
+        )}
+        <span>{answer.heading}</span>
+      </h2>
+      <ul>
+        {answer.reasons.map((reason) => (
+          <li
+            key={
+              typeof reason === 'string' ? reason : reason.text + reason.strong
+            }
+          >
+            {typeof reason === 'string' ? (
+              reason
+            ) : (
+              <>
+                {reason.text} <strong>{reason.strong}</strong>
+              </>
+            )}
+          </li>
+        ))}
+        {answer.warning && (
+          <li className="verdict-warning">
+            <Icon name="warning" />
+            <span>{answer.warning}</span>
+          </li>
+        )}
+      </ul>
+      {answer.next && (
+        <div className="do-next">
+          <p>What to do next: {answer.next}</p>
+          {action && 'to' in action && (
+            <Link className="button-primary link-button" to={action.to}>
+              {action.label}
+            </Link>
+          )}
+          {recheck && <CheckButton {...recheck} label={action!.label} />}
+          {action && 'retry' in action && (
+            <button
+              type="button"
+              className="button-primary"
+              onClick={(event) => {
+                focusContainer(event.currentTarget);
+                onRetry?.();
+              }}
+            >
+              {action.label}
+            </button>
+          )}
+        </div>
+      )}
+      {recheck && <CheckProblem {...recheck} />}
+      {children}
+    </section>
+  );
+}
