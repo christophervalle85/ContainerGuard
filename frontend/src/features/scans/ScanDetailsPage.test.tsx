@@ -943,7 +943,7 @@ describe('policy checks', () => {
   it('does not take an earlier decision for the lost one', async () => {
     scanServer(checked(evaluation({ evaluator_version: 1 })));
     const user = open('?tab=checks');
-    await screen.findByRole('option', { name: 'Release gate (version 1)' });
+    await screen.findByRole('option', { name: 'Version 1' });
     await user.click(button('Check against policy'));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /^The check didn’t finish/,
@@ -1435,23 +1435,48 @@ describe('policy checks', () => {
       'It did meet “Other gate” version 1, but that policy has changed since then.',
     );
   });
-  it('hides the version menu when a policy has one version', async () => {
-    scanServer({ ...checked(failed), ...twoPolicies });
-    const user = open('?tab=checks');
-    await screen.findByRole('combobox', { name: 'Version' });
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Check against another policy' }),
-      'Release gate',
-    );
-    await waitFor(() =>
+  it.each([
+    ['box', '', 'Policy'],
+    ['tab', '?tab=checks', 'Check against a policy'],
+  ])(
+    'keeps the version menu in the %s for a policy with one version',
+    async (place, query, name) => {
+      const later = deferred();
+      const { responses } = scanServer({
+        policies: () => page([otherPolicy, policy]),
+        versions: twoPolicies.versions,
+      });
+      const user = open(query);
+      const here =
+        place === 'box'
+          ? await answer('Not checked against a policy yet')
+          : await screen.findByRole('tabpanel', { name: 'Policy checks' });
+      const check = await ready(here);
+      const versions = within(here).getByRole('combobox', { name: 'Version' });
+      const choices = () =>
+        within(versions)
+          .getAllByRole('option')
+          .map((option) => option.textContent);
+      expect(choices()).toEqual(['Version 2 (newest)', 'Version 1']);
+      responses.versions = () => later.promise;
+      await user.selectOptions(
+        within(here).getByRole('combobox', { name }),
+        'Release gate',
+      );
+      // Not the versions of the policy that was chosen before.
+      expect(choices()).toEqual(['Loading']);
+      expect(check).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => later.resolve(page([version])));
+      expect(choices()).toEqual(['Version 1']);
+      expect(versions).toHaveValue(version.policy_version_id);
+      expect(versions).toBeInTheDocument();
+      expect(check).toHaveAttribute('aria-disabled', 'false');
+      // Its name doesn't repeat the version.
       expect(
-        screen.queryByRole('combobox', { name: 'Version' }),
-      ).not.toBeInTheDocument(),
-    );
-    expect(
-      await screen.findByRole('option', { name: 'Release gate (version 1)' }),
-    ).toBeInTheDocument();
-  });
+        within(here).getByRole('option', { name: 'Release gate' }),
+      ).toBeInTheDocument();
+    },
+  );
   it('offers every policy when there are more than one page', async () => {
     const policies = Array.from({ length: 130 }, (_, index) => ({
       ...policy,

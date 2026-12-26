@@ -27,7 +27,7 @@ function Count({ known, widest }: { known?: string; widest?: string }) {
   return (
     <b className="count">
       {known !== undefined && <span>{known}</span>}
-      <span className="count-room" aria-hidden="true">
+      <span className="room" aria-hidden="true">
         {widest}
       </span>
     </b>

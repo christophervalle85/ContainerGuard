@@ -191,7 +191,10 @@ export const test = base.extend<{ api: ApiState }>({
         }
         return paged(state.policies);
       }
-      if (path === `/api/v1/policies/${policy.policy_id}/versions`) {
+      const owner = state.policies.find(
+        (item) => path === `/api/v1/policies/${item.policy_id}/versions`,
+      );
+      if (owner) {
         if (request.method() === 'POST') {
           const record = {
             ...secondVersion,
@@ -201,7 +204,9 @@ export const test = base.extend<{ api: ApiState }>({
           return send(record, 201);
         }
         await new Promise((done) => setTimeout(done, state.versionsDelay));
-        return paged(state.versions);
+        return paged(
+          state.versions.filter((item) => item.policy_id === owner.policy_id),
+        );
       }
       unhandled.push(path);
       return route.abort();

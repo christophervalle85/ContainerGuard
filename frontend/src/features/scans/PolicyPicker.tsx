@@ -7,6 +7,24 @@ import { outcomeLook } from './outcomeLook';
 import { describeRules, describeSaved, stillCounts } from './policyWording';
 import type { PolicyCheck } from './usePolicyCheck';
 
+const longestRules = describeRules({
+  max_critical: 1000,
+  max_high: 1000,
+  require_sbom: true,
+  unknown_severity_action: 'fail',
+});
+/** It has room for long rules, so that nothing moves when they change. */
+function Rules({ id, children }: { id?: string; children?: string }) {
+  return (
+    <p className="field-help rules">
+      <span id={id}>{children}</span>
+      <span className="room" aria-hidden="true">
+        {longestRules}
+      </span>
+    </p>
+  );
+}
+
 export function PolicyPicker({
   check,
   scan,
@@ -14,7 +32,6 @@ export function PolicyPicker({
   evaluations,
   place,
   label,
-  showVersion = false,
 }: {
   check: PolicyCheck;
   scan: ScanDetails;
@@ -23,8 +40,6 @@ export function PolicyPicker({
   evaluations: EvaluationRecord[];
   place: 'box' | 'tab';
   label: string;
-  /** Name the version of a policy that has only one. */
-  showVersion?: boolean;
 }) {
   const id = useId();
   const { policies, policy, versions, version } = check;
@@ -53,35 +68,34 @@ export function PolicyPicker({
         {policies.map((item) => (
           <option key={item.policy_id} value={item.policy_id}>
             {item.name}
-            {showVersion && item === policy && versions.length === 1
-              ? ` (version ${versions[0].version_number})`
-              : ''}
           </option>
         ))}
       </select>
     </div>
   );
-  const versionMenu = versions.length > 1 && (
+  // Always there, so that nothing moves when another policy is chosen.
+  const versionMenu = (
     <div className="field">
       <label htmlFor={`${id}-version`}>Version</label>
       <select
         id={`${id}-version`}
-        value={version.policy_version_id}
+        value={version?.policy_version_id}
         onChange={(event) => check.chooseVersion(event.target.value)}
       >
+        {!version && <option>Loading</option>}
         {versions.map((item, index) => (
           <option key={item.policy_version_id} value={item.policy_version_id}>
             Version {item.version_number}
-            {index === 0 ? ' (newest)' : ''}
+            {index === 0 && versions.length > 1 ? ' (newest)' : ''}
           </option>
         ))}
       </select>
     </div>
   );
   const help = (
-    <p className="field-help" id={`${id}-help`}>
+    <Rules id={`${id}-help`}>
       {version ? describeRules(version.rules) : 'Loading this policy’s rules'}
-    </p>
+    </Rules>
   );
   const target = { check, versionId: version?.policy_version_id, place };
   const saved = check.checking === null ? check.alreadySaved : undefined;
@@ -123,12 +137,6 @@ export function PolicyPicker({
   );
 }
 
-const strictRules = {
-  max_critical: 0,
-  max_high: 0,
-  require_sbom: true,
-  unknown_severity_action: 'fail',
-} as const;
 /** As much room as the menus in the box take, while the policies load. */
 export function PolicyPickerSpace() {
   return (
@@ -145,7 +153,7 @@ export function PolicyPickerSpace() {
       <button type="button" className="button-primary" disabled>
         Check against policy
       </button>
-      <p className="field-help">{describeRules(strictRules)}</p>
+      <Rules />
     </div>
   );
 }

@@ -1,4 +1,12 @@
-import { expect, scanId, secondVersion, test, version } from './fixtures';
+import { otherPolicy } from '../policyFixtures';
+import {
+  expect,
+  policy,
+  scanId,
+  secondVersion,
+  test,
+  version,
+} from './fixtures';
 
 for (const [width, height] of [
   [390, 44],
@@ -75,3 +83,58 @@ for (const width of [390, 1440])
     await expect(menu).toHaveValue(version.policy_version_id);
     await expect(menu).toBeFocused();
   });
+
+for (const width of [320, 390, 768, 920, 1440])
+  for (const place of ['box', 'tab'] as const)
+    test(`nothing in the ${place} moves when another policy is chosen at ${width}px`, async ({
+      page,
+      api,
+    }) => {
+      const relaxed = {
+        ...version,
+        policy_id: otherPolicy.policy_id,
+        policy_version_id: '11111111-1111-4111-8111-111111111111',
+        rules: {
+          max_critical: 1000,
+          max_high: 1000,
+          require_sbom: false,
+          unknown_severity_action: 'ignore' as const,
+        },
+      };
+      api.evaluations = [];
+      api.policies = [policy, otherPolicy];
+      api.versions = [secondVersion, version, relaxed];
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        '/scans/' + scanId + (place === 'tab' ? '?tab=checks' : ''),
+      );
+      const picker = page.locator(
+        place === 'box' ? '.verdict > div > .pick' : '.policy-check',
+      );
+      const [policies, versions] = [0, 1].map((index) =>
+        picker.getByRole('combobox').nth(index),
+      );
+      const check = picker.getByRole('button', {
+        name: 'Check against policy',
+      });
+      const places = () =>
+        Promise.all(
+          [policies, versions, check, page.getByRole('tablist')].map((part) =>
+            part.boundingBox(),
+          ),
+        );
+      await expect(versions).toHaveValue(secondVersion.policy_version_id);
+      const before = await places();
+      api.versionsDelay = 400;
+      for (const [name, version] of [
+        ['Other gate', 'Version 1'],
+        ['Release gate', 'Version 2 (newest)'],
+      ]) {
+        await policies.selectOption(name);
+        await expect(versions.getByRole('option')).toHaveText(['Loading']);
+        expect(await places()).toEqual(before);
+        await expect(versions.getByRole('option').first()).toHaveText(version);
+        expect(await places()).toEqual(before);
+      }
+      expect(api.posts).toHaveLength(0);
+    });

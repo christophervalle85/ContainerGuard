@@ -405,10 +405,15 @@ a.button-primary:hover {
   display: inline-grid;
   text-align: start;
 }
-.count > span {
+.rules {
+  display: grid;
+}
+/* The room lies under the text that is shown. */
+.count > span,
+.rules > span {
   grid-area: 1 / 1;
 }
-.count-room {
+.room {
   visibility: hidden;
 }
 .list-note {

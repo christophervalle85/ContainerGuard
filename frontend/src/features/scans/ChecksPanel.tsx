@@ -207,7 +207,6 @@ export function ChecksPanel({
               ? 'Check against a policy'
               : 'Check against another policy'
           }
-          showVersion={evaluations.length > 0}
         />
       )}
     </div>

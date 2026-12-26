@@ -100,16 +100,20 @@ for (const width of [390, 1440])
   });
 
 // Fonts differ between systems, so the text must also be able to wrap elsewhere.
-for (const [width, letterSpacing] of [
-  [390, '0'],
-  [390, '0.07em'],
-  [1440, '0'],
+for (const [width, letterSpacing, count] of [
+  [390, '0', 2],
+  [390, '0', 1],
+  [390, '0.07em', 2],
+  [390, '0.07em', 1],
+  [768, '0', 1],
+  [1440, '0', 2],
 ] as const)
-  test(`the check button stays in place once it is shown at ${width}px, letter spacing ${letterSpacing}`, async ({
+  test(`the check button stays in place once it is shown at ${width}px, letter spacing ${letterSpacing}, versions: ${count}`, async ({
     page,
     api,
   }) => {
     api.evaluations = [];
+    api.versions = api.versions.slice(0, count);
     api.versionsDelay = 1500;
     await page.setViewportSize({ width, height: 900 });
     // Note where the button and the tabs are in every frame.
