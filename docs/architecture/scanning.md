@@ -33,10 +33,20 @@ Raw diagnostic text is not included in public error messages.
 
 The parser preserves package type, target, package path when reported, installed
 version, and vulnerability ID for each finding occurrence. Missing fixed versions
-stay null. Missing or unrecognized severity becomes UNKNOWN. A valid report with no
+stay null. The advisory link in `PrimaryURL` is kept only when it is a plain https
+address of at most 2,048 characters, with a host and no credentials; otherwise it is
+null and the finding is still saved. Missing or unrecognized severity becomes UNKNOWN. A valid report with no
 vulnerabilities produces an empty list. Zero findings does not establish that an image is safe;
 in particular, an unsupported distribution may no longer receive useful
 vulnerability updates.
+
+The package count is the number of `Packages` entries across all results. A missing
+`Packages` or `Results` key counts as zero, and an entry of the wrong type makes the
+report invalid. The operating system family and version come from `Metadata.OS`; text
+that is not printable or is longer than 64 characters is dropped without failing the
+scan. Trivy writes `EOSL` only when a release no longer gets security updates, so a
+missing flag is saved as false. That means no warning was reported, not that support is
+confirmed. A flag that is not a boolean is saved as not recorded.
 
 The workflow compares the reported digest with the pinned input. Scanner version
 comes from the report. After scanning, a bounded `trivy --version --format json`
@@ -46,6 +56,19 @@ format version and available timezone-aware timestamps. Missing or unusable
 metadata stays null without failing an otherwise successful scan. This is a
 post-scan cache snapshot, not an immutable database identity; another process can
 change the shared cache. Image OS metadata is not a substitute.
+
+## Registry failures
+
+| Cause | Saved code | Retried |
+| --- | --- | --- |
+| Image or tag not found, or access denied | `image_not_found` | No |
+| Request limit reached | `registry_rate_limited` | Yes |
+| Registry unreachable or temporarily failing | `registry_unavailable` | Yes |
+| Response too large, unreadable or malformed | `registry_unavailable` | No |
+| A readable response without a usable `linux/amd64` image, such as a single-image tag | `image_unsupported` | No |
+
+Older scans can hold `resolution_failed`, which covered all of these. The API returns
+the code as `failure_code`, and returns null for text it does not recognise.
 
 ## Persistence boundary
 
@@ -91,7 +114,8 @@ On October 7, 2026, `docker.io/library/alpine:3.20.0` resolved to
 `sha256:216266c86fc4dcef5619930bd394245824c2af52fd21ba7c6fa0e618657d4c3b`
 and produced 70 persisted findings, including a repeated CVE on distinct packages.
 A randomly generated absent tag produced a durable failed attempt with no image
-link and `resolution_failed: Image reference could not be resolved`.
+link and `resolution_failed: Image reference could not be resolved`. The same failure
+is now saved as `image_not_found`.
 
 A subsequent scan saved database format version 2 with `UpdatedAt`
 `2026-10-06T13:07:05.606377799Z`, `NextUpdate`

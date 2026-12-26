@@ -40,6 +40,7 @@ def unavailable_database() -> Iterator[None]:
         ("GET", "/api/v1/scans"),
         ("GET", SCAN_PATH),
         ("GET", f"{SCAN_PATH}/findings"),
+        ("GET", f"{SCAN_PATH}/packages"),
     ],
 )
 def test_database_failure_returns_safe_service_unavailable(
@@ -65,6 +66,7 @@ def test_database_failure_returns_safe_service_unavailable(
         ("get", "/api/v1/scans"),
         ("get", "/api/v1/scans/{scan_id}"),
         ("get", "/api/v1/scans/{scan_id}/findings"),
+        ("get", "/api/v1/scans/{scan_id}/packages"),
     ],
 )
 def test_scan_contract_documents_database_failure(method: str, path: str) -> None:

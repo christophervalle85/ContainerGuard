@@ -17,8 +17,8 @@ SUBMISSION = ScanSubmission(image_reference="docker.io/library/alpine:3.20")
     "error_code,expected_detail",
     [
         (
-            "resolution_failed",
-            "resolution_failed: Image reference could not be resolved",
+            "image_not_found",
+            "image_not_found: Image or tag was not found, or is not public",
         ),
         ("scanner_timeout", "scanner_timeout: Scanner exceeded its execution deadline"),
     ],

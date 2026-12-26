@@ -16,7 +16,10 @@ and does not establish that an image is secure.
 - Counts equal to a maximum pass that rule; counts above it fail.
 - A missing required SBOM fails its rule. UNKNOWN severity behavior is explicit.
 - Failed, queued, and running scans cannot pass policy evaluation.
-- Repeating evaluation for the same scan/version returns the existing result.
+- A scan in which no packages were recognised neither passes nor fails. Its outcome is
+  `nothing_to_check`.
+- Repeating evaluation for the same scan and policy version returns the existing
+  result, unless the evaluator has a newer version since.
 - Evaluation processing errors remain distinct from policy rejection.
 
 ## Policy definition
@@ -61,13 +64,14 @@ RESTRICT semantics to protect history. Foreign-key lookups have supporting
 indexes; existing composite unique indexes can supply their leading-column
 lookup without redundant indexes.
 
-`(scan_id, policy_version_id)` is unique. Concurrent evaluation uses a database
+`(scan_id, policy_version_id, evaluator_version)` is unique. Concurrent evaluation uses a database
 conflict-safe insert that preserves the winner, never overwriting its result.
 Both callers receive that persisted result. The version and saved scan evidence
 are fixed inputs; evaluation performs no external scanner or registry requests.
 Rule explanations are a bounded JSON list with stable rule IDs, pass/fail,
 actual value, expected value, and a clear reason. Counts include all five
-severities. Completed scans with zero findings are valid inputs.
+severities. Completed scans with zero findings are valid inputs when packages were
+recognised.
 
 ## Evaluation lifecycle and errors
 
@@ -80,7 +84,21 @@ The evaluator computes CRITICAL and HIGH threshold rules, required-SBOM presence
 and UNKNOWN behavior. Every applicable rule receives an explanation; it does
 not stop at the first rejection. A disabled SBOM requirement or ignored UNKNOWN
 rule still has an explanation. Outcome is `passed` only if all rules pass;
-otherwise it is `failed`.
+otherwise it is `failed`. Both always carry four explanations.
+
+Evaluator version 2 reads the scan's package count before applying the rules:
+
+| Package count | Findings | Result |
+| --- | --- | --- |
+| 0 | None | `nothing_to_check`, with no rule explanations |
+| 0 | Some | `error`: the evidence contradicts itself |
+| Not recorded | None | `error`: a clean scan can't be told from an empty one |
+| Not recorded | Some | The four rules |
+| 1 or more | Any | The four rules |
+
+Version 1 did not read the count, so it could pass an image without packages. Those
+results are kept unchanged. Checking the same policy version again saves a version 2
+result next to them.
 
 Scan reference, platform, and scanner version are checked even if the policy
 does not require an SBOM. Valid older Trivy versions remain eligible when no
@@ -90,14 +108,14 @@ produces `error` with a fixed safe code rather than pretending it is a policy
 rejection. The evaluation stores no raw SQL, scanner diagnostics, or connection
 URLs. A database outage returns the existing safe 503 convention; if no record
 was committed, a later request may try again. Once a result is saved, including
-an error result, duplicate evaluation returns that result. There is no force
-reevaluation endpoint in this version.
+an error result, duplicate evaluation under the same evaluator version returns that
+result. There is no force reevaluation endpoint in this version.
 
 Artifacts and evaluation inputs become final when the scan completes. No SBOM
 backfill or result replacement endpoint is included, so an old evaluation cannot
 change because evidence is added later. A fresh scan is the way to collect new
-evidence. Future reevaluation/backfill would need an explicit evidence-version
-contract rather than relaxing this guarantee silently.
+evidence. A change to how evidence is judged needs a new evaluator version, which adds
+results and never replaces them.
 
 ## API additions
 
@@ -116,8 +134,23 @@ Create requests return 201. Evaluation returns 200 for both first and duplicate
 requests, allowing one response contract. Duplicate policy names return 409.
 Lists use existing `items`, `total`, `limit`, and `offset` conventions with stable
 ordering. Evaluation responses expose scan ID, policy ID/version ID/number,
-policy rule snapshot, evaluator version, outcome, counts, reasons, and timestamp.
+policy name, rule snapshot, evaluator version, outcome, counts, reasons, and timestamp.
 No implicit latest-policy selection is allowed during evaluation.
+
+`current` is worked out on each read and is not stored. For each policy checked on a
+scan, it marks the result with the highest policy version, then the highest evaluator
+version. It is decided from all of the scan's results, not from the requested page.
+
+`latest_policy_version_id` and `latest_version_number` name the policy's newest version,
+whether or not it was checked on the scan. They are also worked out on each read, so
+adding a policy version changes them without touching a saved result. They only inform
+the reader; evaluation still needs an explicit version.
+
+The list accepts `sort=newest` (default) or `sort=leading`. Leading order puts current
+results first: failed on the newest policy version, failed on an older one, error,
+nothing to check, passed on an older version, passed on the newest. Each group is newest
+first, and results that are no longer current follow. A pass on an older version comes
+before one on the newest because the newer rules have not been checked.
 
 ## Code boundaries and verification
 

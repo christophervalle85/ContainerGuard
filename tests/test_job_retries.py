@@ -38,11 +38,15 @@ def test_rq_executes_only_the_allowed_scan_attempts(
         assert image == SUBMISSION
         attempts.append(image)
         if outcome == "permanent":
-            raise workflow.ScanWorkflowError("resolution_failed", retryable=False)
+            raise workflow.ScanWorkflowError("image_not_found", retryable=False)
         if outcome == "temporary_always" or len(attempts) == 1:
             raise workflow.ScanWorkflowError("scanner_timeout", retryable=True)
         return workflow.TrivyResult(
-            PINNED, ParsedScanMetadata(PINNED, DIGEST, "linux/amd64", "0.75.0"), []
+            PINNED,
+            ParsedScanMetadata(
+                PINNED, DIGEST, "linux/amd64", "0.75.0", 3, None, None, False
+            ),
+            [],
         )
 
     monkeypatch.setattr(workflow, "collect_trivy_result", collect)

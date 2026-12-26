@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.pagination import PageOffset
 from app.api.schemas import ErrorResponse
 from app.persistence import policies
 from app.persistence.database import get_session
@@ -50,7 +51,7 @@ def create_policy(body: PolicyCreate, session: DatabaseSession) -> PolicyVersion
 def list_policies(
     session: DatabaseSession,
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: PageOffset = 0,
 ) -> PolicyPage:
     return policies.list_policies(session, limit=limit, offset=offset)
 
@@ -77,7 +78,7 @@ def list_versions(
     policy_id: UUID,
     session: DatabaseSession,
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: PageOffset = 0,
 ) -> PolicyVersionPage:
     try:
         return policies.list_policy_versions(

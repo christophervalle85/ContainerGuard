@@ -208,12 +208,11 @@ def test_duplicate_and_new_policy_version_preserve_original_result():
             original = evaluator.evaluate_scan(
                 session, scan_id, first_version.policy_version_id
             )
-            original_bytes = original.model_dump_json()
             assert (
                 evaluator.evaluate_scan(
                     session, scan_id, first_version.policy_version_id
-                ).model_dump_json()
-                == original_bytes
+                )
+                == original
             )
             second_version = policies.create_policy_version(
                 session,
@@ -225,19 +224,32 @@ def test_duplicate_and_new_policy_version_preserve_original_result():
             )
             assert stricter.outcome == "failed" and original.outcome == "passed"
             assert stricter.evaluation_id != original.evaluation_id
-            assert (
-                evaluator.evaluate_scan(
-                    session, scan_id, first_version.policy_version_id
-                ).model_dump_json()
-                == original_bytes
+            repeated = evaluator.evaluate_scan(
+                session, scan_id, first_version.policy_version_id
+            )
+            # Only the fields worked out on each read follow the newer version.
+            assert original.current is True and repeated.current is False
+            assert original.latest_policy_version_id == first_version.policy_version_id
+            assert repeated == original.model_copy(
+                update={
+                    "current": False,
+                    "latest_policy_version_id": second_version.policy_version_id,
+                    "latest_version_number": 2,
+                }
             )
 
 
-def test_simultaneous_evaluations_return_one_persisted_winner(monkeypatch):
+@pytest.mark.parametrize("checked_before", [False, True])
+def test_simultaneous_evaluations_return_one_persisted_winner(
+    monkeypatch, checked_before
+):
     evaluator = service()
     with isolated_repository_engine() as engine:
         version = policy(engine, require_sbom=False)
         scan_id = seed(engine)
+        if checked_before:
+            save_version_1_result(engine, scan_id, version)
+        older = saved_rows(engine)
         gate = Barrier(2)
         actual = evaluator.evaluate_policy
 
@@ -257,8 +269,10 @@ def test_simultaneous_evaluations_return_one_persisted_winner(monkeypatch):
             futures = [executor.submit(run) for _ in range(2)]
             results = [future.result(timeout=15) for future in futures]
         assert results[0] == results[1]
-        with Session(engine) as session:
-            assert session.scalar(select(func.count()).select_from(Evaluation)) == 1
+        assert results[0].evaluator_version == 2
+        rows = saved_rows(engine)
+        assert rows[:-1] == older
+        assert rows[-1]["id"] == results[0].evaluation_id
 
 
 def test_failed_insert_rolls_back_without_fabricated_saved_result():
@@ -330,3 +344,86 @@ def test_legacy_real_scanner_version_without_sbom_remains_eligible():
                 session, scan_id, version.policy_version_id
             )
         assert result.outcome == "passed"
+
+
+def save_version_1_result(engine, scan_id, version, **changes):
+    values = dict(
+        scan_id=scan_id,
+        policy_version_id=version.policy_version_id,
+        evaluator_version=1,
+        outcome="passed",
+        counts=dict.fromkeys(("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"), 0),
+        rules=[],
+        rule_snapshot=version.rules.model_dump(mode="json"),
+    )
+    with Session(engine) as session, session.begin():
+        session.add(Evaluation(**(values | changes)))
+
+
+def saved_rows(engine):
+    with Session(engine) as session:
+        return [
+            {column.name: getattr(row, column.name) for column in row.__table__.columns}
+            for row in session.scalars(
+                select(Evaluation).order_by(Evaluation.evaluator_version)
+            )
+        ]
+
+
+def test_checking_an_empty_scan_again_adds_a_result_and_keeps_the_old_pass():
+    evaluator = service()
+    with isolated_repository_engine() as engine:
+        version = policy(engine, require_sbom=False)
+        scan_id = seed(engine, package_count=0)
+        save_version_1_result(engine, scan_id, version)
+        [old] = saved_rows(engine)
+        with Session(engine) as session:
+            result = evaluator.evaluate_scan(
+                session, scan_id, version.policy_version_id
+            )
+            repeated = evaluator.evaluate_scan(
+                session, scan_id, version.policy_version_id
+            )
+            page = evaluator.list_evaluations(session, scan_id, limit=20, offset=0)
+        assert result == repeated
+        assert result.outcome == "nothing_to_check" and result.rules == []
+        assert result.evaluator_version == 2 and result.error_code is None
+        rows = saved_rows(engine)
+        assert len(rows) == 2 and rows[0] == old
+        assert {item.evaluator_version: item.current for item in page.items} == {
+            1: False,
+            2: True,
+        }
+
+
+@pytest.mark.parametrize(
+    "package_count, findings",
+    [(0, True), (None, False)],
+    ids=["findings-without-packages", "clean-scan-without-a-count"],
+)
+def test_contradictory_or_missing_package_evidence_is_a_saved_error(
+    package_count, findings
+):
+    with isolated_repository_engine() as engine:
+        version = policy(engine, require_sbom=False)
+        scan_id = seed(engine, package_count=package_count)
+        if findings:
+            add_high_occurrences(engine, scan_id)
+        with Session(engine) as session:
+            result = service().evaluate_scan(
+                session, scan_id, version.policy_version_id
+            )
+        assert result.outcome == "error" and result.error_code == "invalid_evidence"
+        assert result.rules == []
+
+
+def test_unrecorded_package_count_with_findings_still_applies_the_rules():
+    with isolated_repository_engine() as engine:
+        version = policy(engine, require_sbom=False, max_high=1)
+        scan_id = seed(engine, package_count=None)
+        add_high_occurrences(engine, scan_id)
+        with Session(engine) as session:
+            result = service().evaluate_scan(
+                session, scan_id, version.policy_version_id
+            )
+        assert result.outcome == "failed" and len(result.rules) == 4

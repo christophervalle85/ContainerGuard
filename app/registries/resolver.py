@@ -4,7 +4,11 @@ import json
 import re
 from typing import Any
 
-from app.registries.docker_hub import fetch_docker_index, parse_docker_tag
+from app.registries.docker_hub import (
+    RegistryRequestError,
+    fetch_docker_index,
+    parse_docker_tag,
+)
 
 INDEX_MEDIA_TYPES = {
     "application/vnd.oci.image.index.v1+json",
@@ -17,37 +21,59 @@ MANIFEST_MEDIA_TYPES = {
 
 
 def load_image_index(raw_document: str) -> dict[str, Any]:
+    """Read an image index.
+
+    A response that can't be read is a registry failure. A readable response in a
+    format we don't scan raises ValueError, like an index without a usable image.
+    """
     try:
         document = json.loads(raw_document)
-    except json.JSONDecodeError:
-        raise ValueError("Invalid image index JSON") from None
-    if not isinstance(document, dict):
-        raise ValueError("Image index must be an object")
-    if type(document.get("schemaVersion")) is not int or document["schemaVersion"] != 2:
+    except ValueError, RecursionError:
+        raise RegistryRequestError("invalid_response") from None
+    if (
+        not isinstance(document, dict)
+        or type(document.get("schemaVersion")) is not int
+        or not _names_a_format(document)
+    ):
+        raise RegistryRequestError("invalid_response")
+    if document["schemaVersion"] != 2:
         raise ValueError("Unsupported image index schema")
     if document.get("mediaType") not in INDEX_MEDIA_TYPES:
         raise ValueError("Unsupported image index media type")
     manifests = document.get("manifests")
     if not isinstance(manifests, list):
-        raise ValueError("Image index manifests must be a list")
+        raise RegistryRequestError("invalid_response")
     for manifest in manifests:
         if not isinstance(manifest, dict):
-            raise ValueError("Each manifest descriptor must be an object")
+            raise RegistryRequestError("invalid_response")
         platform = manifest.get("platform")
         if platform is not None and not isinstance(platform, dict):
-            raise ValueError("Manifest platform must be an object")
+            raise RegistryRequestError("invalid_response")
     return document
 
 
+def _names_a_format(document: dict[str, Any]) -> bool:
+    if "mediaType" in document:
+        return isinstance(document["mediaType"], str)
+    # The field is optional, so go by the parts an index or a single image must have.
+    # Schema 1 images have neither a media type nor these parts.
+    return document["schemaVersion"] == 1 or not document.keys().isdisjoint(
+        {"manifests", "config"}
+    )
+
+
 def _validated_manifest_digest(manifest: dict[str, Any]) -> str:
-    if manifest.get("mediaType") not in MANIFEST_MEDIA_TYPES:
+    media_type = manifest.get("mediaType")
+    if not isinstance(media_type, str):
+        raise RegistryRequestError("invalid_response")
+    if media_type not in MANIFEST_MEDIA_TYPES:
         raise ValueError("Expected an image manifest for the selected platform")
     digest = manifest.get("digest")
     if (
         not isinstance(digest, str)
         or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
     ):
-        raise ValueError("Invalid selected image digest")
+        raise RegistryRequestError("invalid_response")
     return digest
 
 

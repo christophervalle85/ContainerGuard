@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -10,6 +11,7 @@ from app.api.schemas import (
 )
 from app.api.schemas import (
     FindingPage,
+    OperatingSystem,
     ScanAccepted,
     ScanDetails,
     ScanHistory,
@@ -19,6 +21,12 @@ from app.api.schemas import (
 )
 from app.persistence.admission import get_max_active_scans, reserve_scan_capacity
 from app.persistence.artifacts import add_sbom_outcome
+from app.persistence.findings import (
+    byte_order,
+    fix_condition,
+    severity_rank,
+    summarize_vulnerabilities,
+)
 from app.persistence.models import Finding, Image, SbomArtifact, Scan
 from app.scanning.mock_scanner import build_mock_findings
 from app.scanning.trivy.parser import ParsedFinding, ParsedScanMetadata
@@ -26,13 +34,22 @@ from app.scanning.trivy.runner import build_trivy_command
 from app.scanning.trivy.sbom import SbomOutcome
 
 SCAN_FAILURE_MESSAGES = {
-    "resolution_failed": "Image reference could not be resolved",
+    "image_not_found": "Image or tag was not found, or is not public",
+    "registry_rate_limited": "Registry is limiting requests",
+    "registry_unavailable": "Registry could not be reached or gave no usable answer",
+    "image_unsupported": "Tag has no linux/amd64 image in a format that can be scanned",
     "scanner_timeout": "Scanner exceeded its execution deadline",
     "scanner_unavailable": "Scanner executable could not be started",
     "scanner_failed": "Scanner command failed",
     "output_limit": "Scanner exceeded its output limit",
     "invalid_report": "Scanner returned an invalid or mismatched report",
     "persistence_failed": "Scan results could not be saved",
+}
+# Failed submissions have their own code. Older scans use resolution_failed for every
+# image that could not be resolved.
+_KNOWN_FAILURE_CODES = SCAN_FAILURE_MESSAGES.keys() | {
+    "enqueue_failed",
+    "resolution_failed",
 }
 
 
@@ -50,7 +67,7 @@ def _build_scan_records(submission: ScanSubmission) -> tuple[Scan, list[Finding]
             scan_id=scan.id,
             vulnerability_id=sample.vulnerability_id,
             package_name=sample.package_name,
-            package_type="mock",
+            package_type=sample.package_type,
             target="fictional/sample",
             installed_version=sample.installed_version,
             fixed_version=sample.fixed_version,
@@ -79,6 +96,11 @@ def create_scan(session: Session, submission: ScanSubmission) -> ScanAccepted:
     )
 
 
+def _failure_code(error_details: str | None) -> str | None:
+    code = (error_details or "").partition(":")[0]
+    return code if code in _KNOWN_FAILURE_CODES else None
+
+
 def get_scan(session: Session, scan_id: UUID) -> ScanDetails | None:
     statement = (
         select(Scan, Image)
@@ -102,6 +124,18 @@ def get_scan(session: Session, scan_id: UUID) -> ScanDetails | None:
         scanner_version=scan.scanner_version,
         scanner_database_metadata=scan.scanner_database_metadata,
         error_details=scan.error_details,
+        failure_code=_failure_code(scan.error_details),
+        package_count=scan.package_count,
+        operating_system=OperatingSystem(
+            family=scan.os_family,
+            version=scan.os_version,
+            support_ended=scan.os_support_ended,
+        )
+        if scan.os_support_ended is not None
+        else None,
+        vulnerabilities=summarize_vulnerabilities(session, scan.id)
+        if scan.status == "completed"
+        else None,
         mock=scan.scanner_name is None,
     )
 
@@ -138,6 +172,12 @@ def get_scan_findings(
     limit: int,
     offset: int,
     severity: Severity | None = None,
+    *,
+    has_fix: bool | None = None,
+    package_type: str | None = None,
+    package_name: str | None = None,
+    installed_version: str | None = None,
+    sort: Literal["report", "severity"] = "report",
 ) -> FindingPage | None:
     scan = session.get(Scan, scan_id)
     if scan is None:
@@ -146,15 +186,30 @@ def get_scan_findings(
     conditions = [Finding.scan_id == scan_id]
     if severity is not None:
         conditions.append(Finding.severity == severity.value)
+    if has_fix is not None:
+        conditions.append(fix_condition(has_fix))
+    for column, value in (
+        (Finding.package_type, package_type),
+        (Finding.package_name, package_name),
+        (Finding.installed_version, installed_version),
+    ):
+        if value is not None:
+            conditions.append(column == value)
+
+    order = [Finding.occurrence_order, Finding.id]
+    if sort == "severity":
+        order = [
+            severity_rank(),
+            Finding.fixed_version.is_(None),
+            byte_order(Finding.vulnerability_id),
+            byte_order(Finding.package_path),
+            *order,
+        ]
 
     total = session.scalar(select(func.count()).select_from(Finding).where(*conditions))
 
     statement = (
-        select(Finding)
-        .where(*conditions)
-        .order_by(Finding.occurrence_order, Finding.id)
-        .limit(limit)
-        .offset(offset)
+        select(Finding).where(*conditions).order_by(*order).limit(limit).offset(offset)
     )
     findings = session.scalars(statement).all()
 
@@ -163,11 +218,13 @@ def get_scan_findings(
             FindingResponse(
                 vulnerability_id=finding.vulnerability_id,
                 package_name=finding.package_name,
+                package_type=finding.package_type,
                 package_path=finding.package_path,
                 installed_version=finding.installed_version,
                 fixed_version=finding.fixed_version,
                 severity=finding.severity,
                 title=finding.title,
+                reference_url=finding.reference_url,
             )
             for finding in findings
         ],
@@ -287,6 +344,7 @@ def _build_trivy_finding_records(
             fixed_version=finding.fixed_version,
             severity=finding.severity.value,
             title=finding.title,
+            reference_url=finding.reference_url,
             occurrence_order=finding.occurrence_order,
         )
         for finding in findings
@@ -317,6 +375,10 @@ def complete_trivy_scan(
 
         scan.scanner_version = metadata.scanner_version
         scan.scanner_database_metadata = scanner_database_metadata
+        scan.package_count = metadata.package_count
+        scan.os_family = metadata.os_family
+        scan.os_version = metadata.os_version
+        scan.os_support_ended = metadata.os_support_ended
         scan.completed_at = datetime.now(UTC)
         scan.error_details = None
         scan.status = "completed"

@@ -75,6 +75,10 @@ def test_job_logs_correlate_with_the_saved_scan_outcome(
                 reported_digest=DIGEST,
                 platform="linux/amd64",
                 scanner_version="0.75.0",
+                package_count=0,
+                os_family=None,
+                os_version=None,
+                os_support_ended=False,
             ),
             findings=[],
         )

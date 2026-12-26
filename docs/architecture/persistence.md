@@ -32,7 +32,10 @@ create an Image row or fabricate a digest.
 
 UUID primary key, submitted image reference, nullable Image foreign key, status,
 UTC creation/start/completion timestamps, nullable scanner name/version and
-available database metadata, and nullable safe error details. Keep failed or
+available database metadata, and nullable safe error details. A completed scan also
+records how many packages the scanner recognised, the operating system family and
+version, and whether that release stopped getting security updates. Null in the
+package count or the support flag means "not recorded". Keep failed or
 unresolved attempts even when no image identity exists. Enforce the four status
 values in storage: queued, running, completed, failed.
 
@@ -45,7 +48,8 @@ history ordering and the image foreign key.
 
 UUID primary key and non-null Scan foreign key, vulnerability ID, package name,
 package type, target, nullable package path, installed version, nullable fixed
-version, severity, and title. Index the scan association and scan/severity lookup.
+version, severity, title, and nullable reference URL. Index the scan association and
+scan/severity lookup.
 Preserve UNKNOWN severity and null fixed versions.
 
 A finding identifies an occurrence, not just a CVE. Its position in the scanner
@@ -62,8 +66,8 @@ image is restricted so historical scan associations are not silently lost.
 
 `sbom_artifacts` stores one final available/failed inventory outcome per scan,
 including original binary bytes and identity/checksum metadata. Policy identities
-have immutable rule versions. Evaluations reference an explicit scan/version
-pair and preserve counts, explanations, and a rule snapshot. Unique constraints
+have immutable rule versions. Evaluations reference an explicit scan, policy version
+and evaluator version, and preserve counts, explanations, and a rule snapshot. Unique constraints
 protect duplicate artifact associations, version numbers, and evaluations.
 See [SBOM artifacts](sboms.md) and [security policies](policies.md) for constraints,
 concurrent write behavior, eligibility, and retrieval contracts.
@@ -82,7 +86,9 @@ image, findings, or artifact outcome. It never reopens a terminal scan.
 Get/list operations query PostgreSQL. Apply severity filtering, ordering,
 counts, limit, and offset in SQL rather than loading all records into Python.
 Keep findings order stable with an explicit internal occurrence-order field;
-this preserves the existing mock ordering. Unknown scan IDs still return the
+this preserves the existing mock ordering. Group findings by package type, name and
+installed version in SQL too, so counts and paging cover the whole scan. Text is sorted
+by its bytes, which keeps pages the same whatever locale the database uses. Unknown scan IDs still return the
 documented 404. Invalid inputs still return 422. Database failures return a safe
 503 response without connection strings or raw SQL errors; document this in
 OpenAPI and test that failed writes are not accepted.
@@ -91,6 +97,27 @@ Use explicit conversion from database records to existing response models.
 Expose mock: true for mock scans and mock: false for Trivy attempts, including
 empty finding pages.
 Routes use the repository directly; no process-local scan store remains.
+
+## Migrations
+
+| Revision | Change |
+| --- | --- |
+| `0001` | Images, scans and findings |
+| `0002` | SBOM artifacts |
+| `0003` | Policies, versions and evaluations |
+| `0004` | Findings identified by report position; package path |
+| `0005` | Package count, operating system, reference URL; one evaluation per evaluator version |
+
+Migration `0005` fills the package count of completed scans from their saved SBOM, one
+at a time. It checks the size and checksum before reading an inventory and counts its
+`library` components. A scan whose SBOM is missing or fails any check keeps a null
+count. The operating system and links were not saved before, so they stay null too.
+Generated SQL (`alembic upgrade --sql`) cannot read saved rows and leaves every count
+null.
+
+The migration does not change saved evaluations. Its downgrade fails without changing
+anything when an evaluation has the outcome `nothing_to_check`, or when a scan has two
+results for the same policy version. Otherwise it drops the new columns.
 
 ## Configuration and local development
 

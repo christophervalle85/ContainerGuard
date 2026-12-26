@@ -44,6 +44,7 @@ class Scan(Base):
             "status IN ('queued', 'running', 'completed', 'failed')",
             name="ck_scans_status",
         ),
+        CheckConstraint("package_count >= 0", name="ck_scans_package_count"),
         Index("ix_scans_history", "created_at", "id"),
     )
 
@@ -65,6 +66,11 @@ class Scan(Base):
     scanner_name: Mapped[str | None] = mapped_column(Text)
     scanner_version: Mapped[str | None] = mapped_column(Text)
     scanner_database_metadata: Mapped[dict | None] = mapped_column(JSON)
+    # Null counts and support flags mean "not recorded for this scan".
+    package_count: Mapped[int | None] = mapped_column()
+    os_family: Mapped[str | None] = mapped_column(Text)
+    os_version: Mapped[str | None] = mapped_column(Text)
+    os_support_ended: Mapped[bool | None] = mapped_column()
     error_details: Mapped[str | None] = mapped_column(Text)
 
 
@@ -92,6 +98,7 @@ class Finding(Base):
     fixed_version: Mapped[str | None] = mapped_column(Text)
     severity: Mapped[str] = mapped_column(Text)
     title: Mapped[str] = mapped_column(Text)
+    reference_url: Mapped[str | None] = mapped_column(Text)
     occurrence_order: Mapped[int] = mapped_column()
 
 
@@ -198,15 +205,19 @@ class Evaluation(Base):
     __tablename__ = "evaluations"
     __table_args__ = (
         UniqueConstraint(
-            "scan_id", "policy_version_id", name="uq_evaluations_scan_version"
+            "scan_id",
+            "policy_version_id",
+            "evaluator_version",
+            name="uq_evaluations_scan_version_evaluator",
         ),
         CheckConstraint(
-            "outcome IN ('passed', 'failed', 'error')", name="ck_evaluations_outcome"
+            "outcome IN ('passed', 'failed', 'error', 'nothing_to_check')",
+            name="ck_evaluations_outcome",
         ),
         CheckConstraint("evaluator_version > 0", name="ck_evaluations_version"),
         CheckConstraint(
-            "(outcome IN ('passed', 'failed') AND error_code IS NULL "
-            "AND error_details IS NULL) OR (outcome = 'error' "
+            "(outcome IN ('passed', 'failed', 'nothing_to_check') "
+            "AND error_code IS NULL AND error_details IS NULL) OR (outcome = 'error' "
             "AND error_code IS NOT NULL AND error_code = 'invalid_evidence' "
             "AND error_details IS NOT NULL)",
             name="ck_evaluations_error",
@@ -218,6 +229,10 @@ class Evaluation(Base):
         CheckConstraint(
             "json_typeof(rules) = 'array' AND json_array_length(rules) <= 4",
             name="ck_evaluations_rules",
+        ),
+        CheckConstraint(
+            "outcome <> 'nothing_to_check' OR json_array_length(rules) = 0",
+            name="ck_evaluations_nothing_to_check",
         ),
         Index("ix_evaluations_policy_version_id", "policy_version_id"),
         Index("ix_evaluations_scan_history", "scan_id", "created_at", "id"),

@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.schemas import ScanSubmission
-from app.persistence.models import Finding, Image, Scan
-from app.persistence.repository import get_scan_findings
+from app.persistence.models import Finding, Image, SbomArtifact, Scan
+from app.persistence.repository import create_queued_trivy_scan, get_scan_findings
 from app.registries.docker_hub import RegistryRequestError
 from app.scanning.trivy.process_runner import ProcessExecutionError
 from app.scanning.trivy.sbom import SbomOutcome
@@ -134,7 +134,7 @@ def test_running_attempt_is_committed_before_network_work(monkeypatch):
 @pytest.mark.parametrize(
     "failure_kind,error_code",
     [
-        ("resolution", "resolution_failed"),
+        ("resolution", "image_not_found"),
         ("timeout", "scanner_timeout"),
         ("malformed", "invalid_report"),
         ("mismatch", "invalid_report"),
@@ -301,6 +301,136 @@ def test_incomplete_registry_response_becomes_a_durable_failed_attempt(monkeypat
         with Session(engine) as session:
             stored = session.get(Scan, scan_id)
             assert stored.status == "failed"
-            assert stored.error_details.startswith("resolution_failed: ")
+            assert stored.error_details.startswith("registry_unavailable: ")
             assert stored.completed_at is not None
             assert stored.image_id is None
+
+
+def test_report_evidence_is_saved_and_unusable_text_never_fails_the_scan(monkeypatch):
+    report = json.loads(report_text())
+    report["Metadata"]["OS"] = {
+        "Family": "debian",
+        "Name": "9.8\x00",
+        "EOSL": True,
+    }
+    first, second = report["Results"][0]["Vulnerabilities"]
+    first["PrimaryURL"] = "https://avd.aquasec.com/nvd/fixture-001"
+    template = report["Results"][0]["Vulnerabilities"]
+    unusable = ["https://[bad", "javascript:alert(1)", 42, "https://a/\x00", "\ud800"]
+    template += [second | {"PrimaryURL": value} for value in unusable]
+    report["Results"][0]["Packages"] = [{"Name": "a"}, {"Name": "b"}]
+    report["Results"][1]["Packages"] = [{"Name": "c"}]
+    workflow = prepare_scanner(monkeypatch, json.dumps(report))
+    with isolated_repository_engine() as engine:
+        with Session(engine) as session:
+            scan_id = workflow.perform_trivy_scan(session, SUBMISSION)
+        with Session(engine) as session:
+            stored = session.get(Scan, scan_id)
+            assert stored.status == "completed"
+            assert stored.package_count == 3
+            assert (stored.os_family, stored.os_version) == ("debian", None)
+            assert stored.os_support_ended is True
+            page = get_scan_findings(session, scan_id, limit=20, offset=0)
+            assert [item.reference_url for item in page.items] == [
+                first["PrimaryURL"],
+                *[None] * 7,
+            ]
+
+
+def test_malformed_package_list_fails_the_scan_as_an_invalid_report(monkeypatch):
+    report = json.loads(report_text())
+    report["Results"][0]["Packages"] = {}
+    workflow = prepare_scanner(monkeypatch, json.dumps(report))
+    with isolated_repository_engine() as engine:
+        with Session(engine) as session:
+            scan_id = workflow.perform_trivy_scan(session, SUBMISSION)
+        with Session(engine) as session:
+            stored = session.get(Scan, scan_id)
+            assert stored.status == "failed"
+            assert stored.error_details.startswith("invalid_report: ")
+            assert stored.package_count is None
+
+
+def test_image_without_an_operating_system_or_packages_completes(monkeypatch):
+    report = json.loads(report_text(False))
+    del report["Results"]
+    workflow = prepare_scanner(monkeypatch, json.dumps(report))
+    with isolated_repository_engine() as engine:
+        with Session(engine) as session:
+            scan_id = workflow.perform_trivy_scan(session, SUBMISSION)
+        with Session(engine) as session:
+            stored = session.get(Scan, scan_id)
+            assert stored.status == "completed"
+            assert stored.package_count == 0
+            assert stored.os_family is None and stored.os_support_ended is False
+
+
+NESTED_TOO_DEEPLY = "[" * 1_000_000
+
+
+@pytest.mark.parametrize(
+    "response, error_code",
+    [
+        (NESTED_TOO_DEEPLY, "registry_unavailable"),
+        ("<html>Service page</html>", "registry_unavailable"),
+        ('{"schemaVersion": 2, "mediaType": []}', "registry_unavailable"),
+        (
+            '{"schemaVersion": 2, "config": {}, "layers": [], "mediaType": '
+            '"application/vnd.oci.image.manifest.v1+json"}',
+            "image_unsupported",
+        ),
+    ],
+    ids=["too-deeply-nested", "not-json", "malformed", "single-image"],
+)
+def test_registry_answer_decides_which_failure_is_saved(
+    monkeypatch, response, error_code
+):
+    resolver = import_module("app.registries.resolver")
+    workflow = import_module("app.scanning.workflow")
+    monkeypatch.setattr(
+        resolver, "fetch_docker_index", lambda repository, tag: response
+    )
+    with isolated_repository_engine() as engine:
+        with Session(engine) as session:
+            scan_id = create_queued_trivy_scan(session, SUBMISSION)
+            # Retries are available, but neither failure is temporary.
+            workflow.process_queued_trivy_scan(session, scan_id, allow_retry=True)
+        with Session(engine) as session:
+            stored = session.get(Scan, scan_id)
+            assert stored.status == "failed"
+            assert stored.error_details.startswith(error_code + ": ")
+            assert stored.completed_at is not None
+
+
+def test_too_deeply_nested_report_fails_the_scan(monkeypatch):
+    workflow = prepare_scanner(monkeypatch, NESTED_TOO_DEEPLY)
+    with isolated_repository_engine() as engine:
+        with Session(engine) as session:
+            scan_id = workflow.perform_trivy_scan(session, SUBMISSION)
+        with Session(engine) as session:
+            stored = session.get(Scan, scan_id)
+            assert stored.status == "failed"
+            assert stored.error_details.startswith("invalid_report: ")
+
+
+def test_too_deeply_nested_optional_output_keeps_the_scan_results(monkeypatch):
+    workflow = prepare_scanner(monkeypatch, report_text())
+    runner = import_module("app.scanning.trivy.runner")
+    sbom_runner = import_module("app.scanning.trivy.sbom_runner")
+    for module in (runner, sbom_runner):
+        monkeypatch.setattr(
+            module, "run_bounded_command", lambda *args, **kwargs: NESTED_TOO_DEEPLY
+        )
+    monkeypatch.setattr(
+        workflow, "read_trivy_database_metadata", runner.read_trivy_database_metadata
+    )
+    monkeypatch.setattr(workflow, "collect_sbom", sbom_runner.collect_sbom)
+    with isolated_repository_engine() as engine:
+        with Session(engine) as session:
+            scan_id = workflow.perform_trivy_scan(session, SUBMISSION)
+        with Session(engine) as session:
+            stored = session.get(Scan, scan_id)
+            assert stored.status == "completed"
+            assert stored.scanner_database_metadata is None
+            artifact = session.scalars(select(SbomArtifact)).one()
+            assert artifact.error_code == "sbom_invalid_report"

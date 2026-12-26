@@ -191,7 +191,14 @@ def test_terminal_redelivery_cannot_replace_artifact(monkeypatch):
                 result = workflow.TrivyResult(
                     PINNED,
                     ParsedScanMetadata(
-                        PINNED, PINNED.split("@")[1], "linux/amd64", "0.75.0"
+                        PINNED,
+                        PINNED.split("@")[1],
+                        "linux/amd64",
+                        "0.75.0",
+                        0,
+                        None,
+                        None,
+                        False,
                     ),
                     [],
                 )

@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -9,11 +9,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.evaluations import router as evaluation_router
+from app.api.pagination import PageOffset
 from app.api.policies import router as policy_router
 from app.api.sboms import router as sbom_router
 from app.api.schemas import (
     ErrorResponse,
     FindingPage,
+    PackagePage,
     ScanAccepted,
     ScanDetails,
     ScanHistory,
@@ -29,6 +31,7 @@ from app.persistence.admission import (
     get_max_active_scans,
 )
 from app.persistence.database import get_session
+from app.persistence.findings import get_scan_packages
 
 configure_logging()
 
@@ -45,6 +48,10 @@ app.include_router(policy_router)
 app.include_router(evaluation_router)
 
 DatabaseSession = Annotated[Session, Depends(get_session)]
+# PostgreSQL text cannot hold a NUL character, so a filter can't contain one either.
+PackageFilter = Annotated[
+    str | None, Query(min_length=1, max_length=1024, pattern=r"^[^\x00]*$")
+]
 DATABASE_ERROR_RESPONSES = {
     503: {
         "model": ErrorResponse,
@@ -161,7 +168,7 @@ def get_scan(scan_id: UUID, session: DatabaseSession) -> ScanDetails:
 def list_scans(
     session: DatabaseSession,
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: PageOffset = 0,
 ) -> ScanHistory:
     return repository.get_scan_history(session, limit=limit, offset=offset)
 
@@ -178,8 +185,13 @@ def list_findings(
     scan_id: UUID,
     session: DatabaseSession,
     severity: Severity | None = Query(default=None),
+    has_fix: bool | None = Query(default=None),
+    package_type: PackageFilter = None,
+    package_name: PackageFilter = None,
+    installed_version: PackageFilter = None,
+    sort: Literal["report", "severity"] = Query(default="report"),
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: PageOffset = 0,
 ) -> FindingPage:
     page = repository.get_scan_findings(
         session,
@@ -187,6 +199,42 @@ def list_findings(
         limit=limit,
         offset=offset,
         severity=severity,
+        has_fix=has_fix,
+        package_type=package_type,
+        package_name=package_name,
+        installed_version=installed_version,
+        sort=sort,
+    )
+
+    if page is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+
+    return page
+
+
+@app.get(
+    "/api/v1/scans/{scan_id}/packages",
+    response_model=PackagePage,
+    responses={
+        404: {"model": ErrorResponse, "description": "Scan not found"},
+        **DATABASE_ERROR_RESPONSES,
+    },
+)
+def list_packages(
+    scan_id: UUID,
+    session: DatabaseSession,
+    severity: Severity | None = Query(default=None),
+    has_fix: bool | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: PageOffset = 0,
+) -> PackagePage:
+    page = get_scan_packages(
+        session,
+        scan_id,
+        limit=limit,
+        offset=offset,
+        severity=severity,
+        has_fix=has_fix,
     )
 
     if page is None:

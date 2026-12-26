@@ -66,7 +66,7 @@ def test_queued_scan_finishes_the_same_record_and_redelivery_preserves_results(
             )
 
 
-@pytest.mark.parametrize("code", ["resolution_failed", "scanner_timeout"])
+@pytest.mark.parametrize("code", ["registry_unavailable", "scanner_timeout"])
 def test_queued_scan_saves_expected_failure_on_the_original_record(monkeypatch, code):
     def fail(submission):
         raise workflow.ScanWorkflowError(code)

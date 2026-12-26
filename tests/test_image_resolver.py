@@ -3,6 +3,8 @@ from importlib import import_module
 
 import pytest
 
+from app.registries.docker_hub import RegistryRequestError
+
 OCI_INDEX = "application/vnd.oci.image.index.v1+json"
 DOCKER_INDEX = "application/vnd.docker.distribution.manifest.list.v2+json"
 OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -35,17 +37,43 @@ def test_loads_supported_image_indexes(media_type):
     "raw",
     [
         "not-json",
+        pytest.param("[" * 1_000_000, id="too-deeply-nested"),
+        pytest.param('{"schemaVersion": ' + "1" * 5_000 + "}", id="number-too-long"),
         "[]",
-        json.dumps({"schemaVersion": 1, "mediaType": OCI_INDEX, "manifests": []}),
-        json.dumps(index(media_type=OCI_MANIFEST)),
+        "{}",
+        '{"schemaVersion": 2}',
+        json.dumps({"errors": [{"code": "UNKNOWN"}]}),
+        json.dumps(index() | {"schemaVersion": "2"}),
+        json.dumps(index(media_type=None)),
+        json.dumps(index(media_type=[])),
+        json.dumps({"schemaVersion": 2, "mediaType": OCI_INDEX}),
         json.dumps({"schemaVersion": 2, "mediaType": OCI_INDEX, "manifests": {}}),
         json.dumps(index("invalid-entry")),
+        json.dumps(index(descriptor() | {"platform": "linux/amd64"})),
     ],
 )
-def test_rejects_invalid_index_documents(raw):
+def test_unreadable_index_is_an_invalid_registry_response(raw):
+    resolver = import_module("app.registries.resolver")
+    with pytest.raises(RegistryRequestError) as error:
+        resolver.load_image_index(raw)
+    assert error.value.code == "invalid_response"
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        index(media_type=OCI_MANIFEST),
+        {"schemaVersion": 2, "mediaType": DOCKER_MANIFEST, "config": {}, "layers": []},
+        {"schemaVersion": 2, "config": {}, "layers": []},
+        {"schemaVersion": 2, "manifests": []},
+        {"schemaVersion": 1, "name": "library/old", "fsLayers": []},
+        index(media_type="application/vnd.example.other+json"),
+    ],
+)
+def test_readable_response_in_another_format_is_an_unsupported_image(document):
     resolver = import_module("app.registries.resolver")
     with pytest.raises(ValueError):
-        resolver.load_image_index(raw)
+        resolver.load_image_index(json.dumps(document))
 
 
 @pytest.mark.parametrize("manifest_type", [OCI_MANIFEST, DOCKER_MANIFEST])
@@ -86,10 +114,20 @@ def test_rejects_ambiguous_platform_selection():
 
 
 @pytest.mark.parametrize("digest", [None, "sha256:short", "sha256:" + "A" * 64])
-def test_rejects_invalid_selected_digest(digest):
+def test_malformed_selected_digest_is_an_invalid_registry_response(digest):
     resolver = import_module("app.registries.resolver")
-    with pytest.raises(ValueError, match="digest"):
+    with pytest.raises(RegistryRequestError) as error:
         resolver.select_amd64_digest(index(descriptor(digest)))
+    assert error.value.code == "invalid_response"
+
+
+@pytest.mark.parametrize("media_type", [None, 7, [], {}])
+def test_malformed_selected_type_is_an_invalid_registry_response(media_type):
+    resolver = import_module("app.registries.resolver")
+    selected = descriptor() | {"mediaType": media_type}
+    with pytest.raises(RegistryRequestError) as error:
+        resolver.select_amd64_digest(index(selected))
+    assert error.value.code == "invalid_response"
 
 
 def test_rejects_a_nested_index_as_the_selected_image():

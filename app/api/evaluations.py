@@ -1,11 +1,12 @@
 """Evaluate explicit policy versions and retrieve saved scan decisions."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.pagination import PageOffset
 from app.api.schemas import ErrorResponse
 from app.persistence import evaluations
 from app.persistence.database import get_session
@@ -55,11 +56,12 @@ def list_saved(
     scan_id: UUID,
     session: DatabaseSession,
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: PageOffset = 0,
+    sort: Literal["newest", "leading"] = Query(default="newest"),
 ) -> EvaluationPage:
     try:
         return evaluations.list_evaluations(
-            session, scan_id, limit=limit, offset=offset
+            session, scan_id, limit=limit, offset=offset, sort=sort
         )
     except evaluations.ScanNotFound:
         raise HTTPException(status_code=404, detail="Scan not found") from None

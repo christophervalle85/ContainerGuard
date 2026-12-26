@@ -28,6 +28,15 @@ from app.scanning.trivy.sbom_runner import collect_sbom
 
 logger = logging.getLogger(__name__)
 
+_REGISTRY_FAILURE_CODES = {
+    "not_found": "image_not_found",
+    "access_denied": "image_not_found",
+    "rate_limited": "registry_rate_limited",
+    "unavailable": "registry_unavailable",
+    "output_limit": "registry_unavailable",
+    "invalid_response": "registry_unavailable",
+}
+
 
 class ScanWorkflowError(RuntimeError):
     def __init__(self, code: str, *, retryable: bool = False) -> None:
@@ -50,11 +59,11 @@ def collect_trivy_result(submission: ScanSubmission) -> TrivyResult:
         pinned_reference = resolve_docker_tag(submission.image_reference)
     except RegistryRequestError as error:
         raise ScanWorkflowError(
-            "resolution_failed",
+            _REGISTRY_FAILURE_CODES[error.code],
             retryable=error.code in {"rate_limited", "unavailable"},
         ) from None
     except ValueError:
-        raise ScanWorkflowError("resolution_failed") from None
+        raise ScanWorkflowError("image_unsupported") from None
 
     try:
         raw_report = run_trivy_scan(pinned_reference)

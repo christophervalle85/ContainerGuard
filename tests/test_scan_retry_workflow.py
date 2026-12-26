@@ -17,12 +17,14 @@ PINNED = f"docker.io/library/alpine@{DIGEST}"
 def empty_result():
     return workflow.TrivyResult(
         PINNED,
-        ParsedScanMetadata(PINNED, DIGEST, "linux/amd64", "0.75.0"),
+        ParsedScanMetadata(
+            PINNED, DIGEST, "linux/amd64", "0.75.0", 3, None, None, False
+        ),
         [],
     )
 
 
-@pytest.mark.parametrize("code", ["resolution_failed", "scanner_timeout"])
+@pytest.mark.parametrize("code", ["registry_unavailable", "scanner_timeout"])
 def test_temporary_failure_requeues_before_raising_and_next_attempt_completes(
     monkeypatch, code
 ):
@@ -62,7 +64,7 @@ def test_temporary_failure_requeues_before_raising_and_next_attempt_completes(
             assert observer.scalar(select(func.count()).select_from(Scan)) == 1
 
 
-@pytest.mark.parametrize("code", ["resolution_failed", "invalid_report"])
+@pytest.mark.parametrize("code", ["image_not_found", "invalid_report"])
 def test_permanent_failure_is_final_even_when_retries_are_available(monkeypatch, code):
     def fail(submission):
         raise workflow.ScanWorkflowError(code, retryable=False)
@@ -82,7 +84,7 @@ def test_permanent_failure_is_final_even_when_retries_are_available(monkeypatch,
             assert stored.error_details.startswith(code + ": ")
 
 
-@pytest.mark.parametrize("code", ["resolution_failed", "scanner_timeout"])
+@pytest.mark.parametrize("code", ["registry_unavailable", "scanner_timeout"])
 def test_temporary_failure_is_final_when_retry_budget_is_exhausted(monkeypatch, code):
     def fail(submission):
         raise workflow.ScanWorkflowError(code, retryable=True)
