@@ -93,7 +93,7 @@ for (const width of [390, 1440])
       });
     await expect(page.getByText('Loading the policy result')).toBeVisible();
     const before = await top();
-    await expect(page.locator('.verdict h2')).toHaveText(
+    await expect(page.locator('.verdict h2:visible')).toHaveText(
       'Doesn’t meet “Release gate”',
     );
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(12);

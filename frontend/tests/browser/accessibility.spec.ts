@@ -132,7 +132,7 @@ for (const [name, [scan, evaluations, query]] of Object.entries(states))
       api.evaluations = [...evaluations];
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/scans/${scanId}${query}`);
-      await expect(page.locator('.verdict h2')).toBeVisible();
+      await expect(page.locator('.verdict h2:visible')).toBeVisible();
       await expect(page.getByText(/^Loading/)).toHaveCount(0);
       const row = page.getByRole('button', { name: /^package-01 / });
       if (query === '' && scan.vulnerabilities?.total) {
