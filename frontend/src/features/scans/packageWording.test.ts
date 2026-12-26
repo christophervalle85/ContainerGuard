@@ -4,6 +4,7 @@ import { describeFix, describeList, packageNotes } from './packageWording';
 
 const one = { fixed_version: '2.0', fix_versions: ['2.0'] };
 const several = { fixed_version: null, fix_versions: ['2.0', '3.0', '4.0'] };
+const severity = 'CRITICAL' as const;
 const twoPlaces = { locations: ['usr/a', 'opt/b'] };
 
 describe('fix wording', () => {
@@ -80,12 +81,24 @@ describe('fix wording', () => {
     ]);
   });
   it.each([
-    [57, false, '57 packages have vulnerabilities, most severe first'],
-    [1, false, '1 package has vulnerabilities'],
-    [12, true, '12 packages match, most severe first.'],
-    [1, true, '1 package matches.'],
-    [0, true, 'No packages match.'],
-  ])('describes a list of %d', (total, filtered, expected) => {
-    expect(describeList(total, filtered)).toBe(expected);
-  });
+    [57, {}, '57 packages have vulnerabilities, most severe first'],
+    [1, {}, '1 package has vulnerabilities'],
+    [
+      1200,
+      { hasFix: true },
+      '1,200 packages have a fix available, most severe first.',
+    ],
+    [1, { hasFix: true }, '1 package has a fix available.'],
+    [12, { severity }, '12 packages match, most severe first.'],
+    [1, { severity }, '1 package matches.'],
+    [12, { severity, hasFix: true }, '12 packages match, most severe first.'],
+    [1, { severity, hasFix: true }, '1 package matches.'],
+    [0, { hasFix: true }, 'No packages match.'],
+    [0, { severity, hasFix: true }, 'No packages match.'],
+  ])(
+    'describes a list of %d with the filters %j',
+    (total, filters, expected) => {
+      expect(describeList(total, filters)).toBe(expected);
+    },
+  );
 });

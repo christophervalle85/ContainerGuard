@@ -11,6 +11,7 @@ export function AnswerBox({
   answer,
   onRetry,
   check,
+  space,
   children,
   ref,
 }: {
@@ -18,10 +19,49 @@ export function AnswerBox({
   onRetry?: () => void;
   /** Needed for an answer that offers a check. */
   check?: PolicyCheck;
+  /** What comes next. Unseen, but the box is already as high as with it. */
+  space?: ReactNode;
   children?: ReactNode;
   ref?: Ref<HTMLElement>;
 }) {
   const heading = useId();
+  return (
+    <section
+      ref={ref}
+      className={`verdict verdict-${answer.tone}`}
+      aria-labelledby={heading}
+      tabIndex={-1}
+    >
+      <div>
+        <AnswerText
+          answer={answer}
+          headingId={heading}
+          onRetry={onRetry}
+          check={check}
+        />
+        {children}
+      </div>
+      {space && (
+        <div className="verdict-space" aria-hidden="true">
+          {space}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The result, why, and what to do next. */
+export function AnswerText({
+  answer,
+  headingId,
+  onRetry,
+  check,
+}: {
+  answer: Answer;
+  headingId?: string;
+  onRetry?: () => void;
+  check?: PolicyCheck;
+}) {
   const { action } = answer;
   const recheck = check &&
     action &&
@@ -31,13 +71,8 @@ export function AnswerBox({
       place: 'box' as const,
     };
   return (
-    <section
-      ref={ref}
-      className={`verdict verdict-${answer.tone}`}
-      aria-labelledby={heading}
-      tabIndex={-1}
-    >
-      <h2 id={heading}>
+    <>
+      <h2 id={headingId}>
         {answer.icon === 'pulse' ? (
           <span className="pulse" aria-hidden="true" />
         ) : (
@@ -92,7 +127,6 @@ export function AnswerBox({
         </div>
       )}
       {recheck && <CheckProblem {...recheck} />}
-      {children}
-    </section>
+    </>
   );
 }

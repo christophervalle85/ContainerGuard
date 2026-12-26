@@ -4,6 +4,7 @@ import { listPackages } from '../../api/scans';
 import type { FindingFilters } from '../../api/scans';
 import { severitySchema } from '../../api/types';
 import type { ScanDetails, Severity } from '../../api/types';
+import { Icon } from '../../components/Icon';
 import { Trouble } from '../../components/Trouble';
 import { useLoaded } from '../../hooks/useLoaded';
 import { formatNumber, severities } from './format';
@@ -18,16 +19,26 @@ function pageStart(value: string | null) {
   return offset - (offset % PAGE_SIZE);
 }
 
-/** A filter's count. While it is unknown, its space is kept but left blank. */
-function Count({ known, last }: { known?: number; last?: number }) {
-  if (known !== undefined) return <b>{formatNumber(known)}</b>;
-  if (last === undefined) return null;
+/**
+ * A filter's count, blank while it is unknown. It always has room for the count
+ * without filters, so that the buttons stay where they are.
+ */
+function Count({ known, widest }: { known?: string; widest?: string }) {
   return (
-    <b className="unknown-count" aria-hidden="true">
-      {formatNumber(last)}
+    <b className="count">
+      {known !== undefined && <span>{known}</span>}
+      <span className="count-room" aria-hidden="true">
+        {widest}
+      </span>
     </b>
   );
 }
+const show = (count?: number) =>
+  count === undefined ? undefined : formatNumber(count);
+const showPart = (part?: number, whole?: number) =>
+  part === undefined || whole === undefined
+    ? undefined
+    : `${formatNumber(part)} of ${formatNumber(whole)}`;
 
 /** Move to the start of a list, scrolling only if it is out of view. */
 function goToStart(list: HTMLElement) {
@@ -114,7 +125,7 @@ function Packages({ scan }: { scan: ScanDetails }) {
   const byFix = severity ? shown?.severity === severity && page?.facets : saved;
   const known = bySeverity || undefined;
   const withFix = (byFix || undefined)?.with_fix;
-  const last = loading ? (page?.facets ?? saved) : undefined;
+  const noFix = withFix === 0 && !hasFix;
 
   const filtered = !!(shown?.severity || shown?.hasFix);
   const start = page?.offset ?? 0;
@@ -129,7 +140,7 @@ function Packages({ scan }: { scan: ScanDetails }) {
     <>
       <div className="filters">
         <div
-          className="severity-filter"
+          className="filter-buttons severity-filter"
           role="group"
           aria-label="Filter by severity"
         >
@@ -139,7 +150,7 @@ function Packages({ scan }: { scan: ScanDetails }) {
             aria-pressed={!severity}
             onClick={() => filterBy(null)}
           >
-            All <Count known={known?.total} last={last?.total} />
+            All <Count known={show(known?.total)} widest={show(saved?.total)} />
           </button>
           {severities.map(({ value, label }) => (
             <button
@@ -150,32 +161,35 @@ function Packages({ scan }: { scan: ScanDetails }) {
               onClick={() => filterBy(value)}
             >
               {label}{' '}
-              <Count known={known?.counts[value]} last={last?.counts[value]} />
+              <Count
+                known={show(known?.counts[value])}
+                widest={show(saved?.counts[value])}
+              />
             </button>
           ))}
         </div>
-        <label className="fix-toggle">
-          <input
-            type="checkbox"
-            checked={hasFix}
-            onChange={(event) =>
-              update({
-                has_fix: event.target.checked ? 'true' : null,
-                offset: null,
-              })
+        <div className="filter-buttons">
+          <button
+            type="button"
+            aria-pressed={hasFix}
+            // Not disabled: that would drop keyboard focus when it is turned off.
+            aria-disabled={noFix}
+            onClick={() =>
+              !noFix &&
+              update({ has_fix: hasFix ? null : 'true', offset: null })
             }
-          />
-          <span>
-            Has a fix{' '}
-            {withFix !== undefined ? (
-              `(${formatNumber(withFix)})`
-            ) : last ? (
-              <span className="unknown-count" aria-hidden="true">
-                ({formatNumber(last.with_fix)})
-              </span>
-            ) : null}
-          </span>
-        </label>
+          >
+            <Icon name={hasFix ? 'tick' : 'tool'} className="icon-small" />
+            Fix available{' '}
+            <Count
+              known={showPart(
+                withFix,
+                severity ? saved?.counts[severity] : saved?.total,
+              )}
+              widest={showPart(saved?.with_fix, saved?.total)}
+            />
+          </button>
+        </div>
       </div>
       <div
         ref={list}
@@ -204,7 +218,7 @@ function Packages({ scan }: { scan: ScanDetails }) {
         )}
         <p className="list-note" hidden={failed || !page}>
           <span role="status">
-            {page && !failed && describeList(total, filtered)}
+            {page && !failed && describeList(total, shown)}
           </span>
           {filtered && (
             <>

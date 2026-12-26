@@ -1,3 +1,4 @@
+import type { FindingFilters } from '../../api/scans';
 import type { PackageRecord } from '../../api/types';
 import { formatNumber } from './format';
 
@@ -42,12 +43,17 @@ export function packageNotes(item: PackageRecord) {
   return notes;
 }
 
-export function describeList(total: number, filtered: boolean) {
+export function describeList(
+  total: number,
+  { severity, hasFix }: FindingFilters = {},
+) {
   if (total === 0) return 'No packages match.';
   const one = total === 1;
   const packages = `${formatNumber(total)} package${one ? '' : 's'}`;
   const order = one ? '' : ', most severe first';
-  return filtered
-    ? `${packages} match${one ? 'es' : ''}${order}.`
-    : `${packages} ${one ? 'has' : 'have'} vulnerabilities${order}`;
+  if (severity) return `${packages} match${one ? 'es' : ''}${order}.`;
+  const have = `${packages} ${one ? 'has' : 'have'}`;
+  return hasFix
+    ? `${have} a fix available${order}.`
+    : `${have} vulnerabilities${order}`;
 }

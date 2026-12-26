@@ -99,8 +99,13 @@ for (const width of [390, 1440])
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(12);
   });
 
-for (const width of [390, 1440])
-  test(`the check button stays in place once it is shown at ${width}px`, async ({
+// Fonts differ between systems, so the text must also be able to wrap elsewhere.
+for (const [width, letterSpacing] of [
+  [390, '0'],
+  [390, '0.07em'],
+  [1440, '0'],
+] as const)
+  test(`the check button stays in place once it is shown at ${width}px, letter spacing ${letterSpacing}`, async ({
     page,
     api,
   }) => {
@@ -108,25 +113,28 @@ for (const width of [390, 1440])
     api.versionsDelay = 1500;
     await page.setViewportSize({ width, height: 900 });
     // Note where the button and the tabs are in every frame.
-    await page.addInitScript(() => {
+    await page.addInitScript((letterSpacing) => {
       const seen = { button: [] as string[], tabs: [] as number[] };
       Object.assign(window, { seen });
       const place = (selector: string) =>
         document.querySelector(selector)?.getBoundingClientRect();
       const look = () => {
+        document.documentElement.style.letterSpacing = letterSpacing;
         const button = place('.verdict .pick button');
         const at = button && `${button.left}, ${button.top}`;
         if (at && at !== seen.button.at(-1)) seen.button.push(at);
-        if (place('.verdict-loading-policies, .pick'))
-          seen.tabs.push(place('[role="tablist"]')!.top);
+        // The first one is unseen: it keeps the room while the menus load.
+        if (place('.pick')) seen.tabs.push(place('[role="tablist"]')!.top);
         requestAnimationFrame(look);
       };
-      look();
-    });
+      requestAnimationFrame(look);
+    }, letterSpacing);
     const versions = page.waitForResponse(/\/versions/);
     await page.goto('/scans/' + scanId);
     const box = page.locator('.verdict');
     await expect(box.getByText('Loading the policy result')).toBeVisible();
+    // Without it, the places below would only be noted afterwards.
+    await expect(box.locator('.verdict-space .pick')).toBeAttached();
     await versions;
     await expect(box.getByLabel('Version')).toBeVisible();
     await expect(

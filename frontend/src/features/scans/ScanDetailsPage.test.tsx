@@ -401,7 +401,7 @@ describe('vulnerabilities', () => {
     await user.click(button('Critical 1'));
     expect(location()).toMatch(/\?severity=CRITICAL$/);
     await user.click(
-      await screen.findByRole('checkbox', { name: 'Has a fix (1)' }),
+      await screen.findByRole('button', { name: 'Fix available 1 of 1' }),
     );
     expect(location()).toMatch(/\?severity=CRITICAL&has_fix=true$/);
     await waitFor(() =>
@@ -425,8 +425,55 @@ describe('vulnerabilities', () => {
     expect(button('Critical 1')).toBeEnabled();
     expect(button('Medium 0')).toBeDisabled();
     expect(
-      screen.getByRole('checkbox', { name: 'Has a fix (1)' }),
-    ).toBeChecked();
+      screen.getByRole('button', { name: 'Fix available 1 of 3' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+  it('counts the fixes out of the vulnerabilities of the chosen severity', async () => {
+    scanServer();
+    const user = open();
+    const fix = await screen.findByRole('button', {
+      name: 'Fix available 1 of 3',
+    });
+    expect(fix).toHaveAttribute('aria-pressed', 'false');
+    await user.click(button('Critical 1'));
+    await waitFor(() =>
+      expect(fix).toHaveAccessibleName('Fix available 1 of 1'),
+    );
+    expect(await screen.findByText('1 package matches.')).toBeInTheDocument();
+    await user.click(button(/^All/));
+    await user.click(fix);
+    expect(fix).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      await screen.findByText('1 package has a fix available.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Show all' })).toBeInTheDocument();
+  });
+  it('offers no fix filter when nothing has a fix, but lets it be turned off', async () => {
+    const none = { counts: counts(1, 0, 2), total: 3, with_fix: 0 };
+    const { queries } = scanServer({
+      scan: () => json({ ...completedScan, vulnerabilities: none }),
+      packages: (url) =>
+        json(
+          url.searchParams.has('has_fix')
+            ? packagePage([], {
+                facets: { counts: counts(), total: 0, with_fix: 0 },
+              })
+            : packagePage([samplePackage], { facets: none }),
+        ),
+    });
+    const user = open('?has_fix=true');
+    const fix = await screen.findByRole('button', {
+      name: 'Fix available 0 of 3',
+    });
+    expect(fix).toHaveAttribute('aria-disabled', 'false');
+    await user.click(fix);
+    expect(location()).toBe(`/scans/${scanId}`);
+    expect(fix).toHaveAttribute('aria-disabled', 'true');
+    expect(fix).toHaveFocus();
+    await user.click(fix);
+    expect(location()).toBe(`/scans/${scanId}`);
+    await screen.findByRole('button', { name: /busybox/ });
+    expect(queries('/packages')).toHaveLength(2);
   });
   it('shows no count it does not know yet', async () => {
     scanServer({ packages: () => deferred().promise });
@@ -435,7 +482,7 @@ describe('vulnerabilities', () => {
       await screen.findByRole('button', { name: 'Critical' }),
     ).toBeEnabled();
     expect(
-      screen.getByRole('checkbox', { name: 'Has a fix (1)' }),
+      screen.getByRole('button', { name: 'Fix available 1 of 3' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Loading packages')).toBeInTheDocument();
   });
@@ -451,7 +498,7 @@ describe('vulnerabilities', () => {
         await screen.findByRole('button', { name: 'Medium 0' }),
       ).toBeDisabled();
       responses.packages = packages;
-      const fix = screen.getByRole('checkbox', { name: /^Has a fix/ });
+      const fix = screen.getByRole('button', { name: /^Fix available/ });
       await user.click(fix);
       // Without a filter, the scan's own totals are the right ones.
       expect(button('Medium 2')).toBeEnabled();
@@ -460,7 +507,7 @@ describe('vulnerabilities', () => {
       // The last answer was for this filter, so it is still right.
       expect(button('Medium 0')).toBeDisabled();
       await user.click(button('Critical 1'));
-      expect(fix).toHaveAccessibleName('Has a fix');
+      expect(fix).toHaveAccessibleName('Fix available');
       expect(button('Critical 1')).toBeEnabled();
     },
   );
@@ -476,7 +523,7 @@ describe('vulnerabilities', () => {
         await screen.findByRole('button', { name: 'High 0' }),
       ).toBeDisabled();
       responses.packages = packages;
-      await user.click(screen.getByRole('checkbox', { name: /^Has a fix/ }));
+      await user.click(screen.getByRole('button', { name: /^Fix available/ }));
       for (const name of ['All', 'Critical', 'High', 'Medium'])
         expect(button(name)).toBeEnabled();
     },

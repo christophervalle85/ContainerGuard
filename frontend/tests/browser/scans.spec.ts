@@ -216,3 +216,104 @@ test('queue rejection explains capacity without resubmission', async ({
   expect(api.posts).toHaveLength(1);
   await expect(page).toHaveURL(/\/scans(?:\?|$)/);
 });
+
+for (const width of [390, 1440])
+  test(`the fix filter looks like the severity filter at ${width}px`, async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/scans/' + scanId);
+    const all = page.getByRole('button', { name: 'All 69', exact: true });
+    const fix = page.getByRole('button', { name: 'Fix available 35 of 69' });
+    const look = (button: typeof all) =>
+      button.evaluate((element) => {
+        const { backgroundColor, boxShadow, fontSize, height } =
+          getComputedStyle(element);
+        return { backgroundColor, boxShadow, fontSize, height };
+      });
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
+    const pressed = await look(all);
+    const before = await fix.boundingBox();
+    await fix.click();
+    await expect(page).toHaveURL(/\?has_fix=true$/);
+    await expect(
+      page.getByText('31 packages have a fix available, most severe first.'),
+    ).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect.poll(() => look(fix)).toEqual(pressed);
+    // The smaller counts must not move the button from under the pointer.
+    await expect(
+      page.getByRole('button', { name: 'All 35', exact: true }),
+    ).toBeVisible();
+    expect(await fix.boundingBox()).toEqual(before);
+    expect(api.posts).toHaveLength(0);
+  });
+
+test('a selected filter stays readable with system colors, also under the pointer', async ({
+  page,
+  api,
+}) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/scans/' + scanId);
+  const fix = page.getByRole('button', { name: /^Fix available/ });
+  await fix.click();
+  await expect(fix).toHaveAttribute('aria-pressed', 'true');
+  await fix.hover();
+  const colors = () =>
+    fix.evaluate((button) => {
+      const system = document.createElement('i');
+      system.style.cssText = 'background: Highlight; color: HighlightText';
+      document.body.append(system);
+      const used = [button, system].map((element) => {
+        const { backgroundColor, color } = getComputedStyle(element);
+        return `${color} on ${backgroundColor}`;
+      });
+      system.remove();
+      return used[0] === used[1] ? 'system' : used[0];
+    });
+  await expect.poll(colors).toBe('system');
+  // Otherwise the browser puts a plate behind the text, in the same color.
+  await expect(fix).toHaveCSS('forced-color-adjust', 'none');
+  expect(api.posts).toHaveLength(0);
+});
+
+for (const width of [320, 375, 390])
+  test(`counts in the thousands are fully visible at ${width}px`, async ({
+    page,
+    api,
+  }) => {
+    api.scan = {
+      ...completedScan,
+      vulnerabilities: {
+        total: 28888,
+        with_fix: 14444,
+        counts: {
+          CRITICAL: 5555,
+          HIGH: 5555,
+          MEDIUM: 6666,
+          LOW: 5556,
+          UNKNOWN: 5556,
+        },
+      },
+    };
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/scans/' + scanId);
+    await expect(
+      page.getByRole('button', { name: 'Fix available 14,444 of 28,888' }),
+    ).toBeVisible();
+    const cutOff = await page
+      .locator('.filter-buttons button')
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) => {
+            const count = button.querySelector('.count')!;
+            return (
+              count.getBoundingClientRect().right >
+              button.getBoundingClientRect().right - 4
+            );
+          })
+          .map((button) => button.textContent),
+      );
+    expect(cutOff).toEqual([]);
+  });

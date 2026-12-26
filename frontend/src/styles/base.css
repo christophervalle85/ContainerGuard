@@ -262,9 +262,6 @@ input[aria-invalid='true'] {
   justify-content: flex-end;
   margin: 24px 0 12px;
 }
-.history-controls select {
-  padding: 8px 12px;
-}
 .table-scroll {
   overflow-x: auto;
 }

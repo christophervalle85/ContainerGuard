@@ -77,9 +77,8 @@ a.button-primary:hover {
 .scan-page .back-link {
   margin-bottom: 14px;
 }
-.scan-page select {
+:where(.scan-page) select {
   border-color: var(--field-border);
-  background: #fff;
 }
 .scan-page th {
   font-size: 12px;
@@ -176,14 +175,21 @@ a.button-primary:hover {
   color: var(--success);
 }
 /* Room for what the result adds, so the tabs below stay where they are. */
-.verdict-loading::after,
-.verdict-loading-policies::after {
+.verdict-loading:not(:has(.verdict-space))::after {
   content: '';
   display: block;
   height: 50px;
 }
-.verdict-loading-policies::after {
-  height: 115px;
+/* The same, where what comes is known: both lie on top of each other. */
+.verdict:has(.verdict-space) {
+  display: grid;
+}
+.verdict:has(.verdict-space) > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.verdict-space {
+  visibility: hidden;
 }
 .verdict-plain h2 .icon {
   color: var(--muted);
@@ -239,23 +245,38 @@ a.button-primary:hover {
 .do-next p {
   max-width: 78ch;
 }
-/* As high as the links that look like buttons. */
-.do-next button {
+/* As high as the links that look like buttons, and as the menus. */
+.do-next button,
+.pick > button {
   padding-block: 8px;
 }
 .verdict .pick {
-  margin: 10px 0 0 34px;
+  margin: 12px 0 0 34px;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  align-items: center;
+  gap: 10px 12px;
+  align-items: flex-end;
 }
-.pick select {
-  min-width: min(280px, 100%);
-  max-width: 100%;
+/* On a narrower screen the menus shrink before the button wraps. */
+.pick .field {
+  flex: 1 1 175px;
+  max-width: 190px;
+}
+.pick .policy-field {
+  flex-basis: 195px;
+  max-width: 320px;
 }
 .pick p {
   flex-basis: 100%;
+}
+/* Next to the menus, in the place of the button. */
+.pick .already-checked {
+  flex: 1 1 240px;
+  min-height: 40px;
+  align-items: center;
+}
+.pick .already-checked .icon {
+  margin-top: 0;
 }
 .scan-page .field-error {
   display: flex;
@@ -271,7 +292,7 @@ a.button-primary:hover {
 .scan-page .pick .field-error {
   margin: 0;
 }
-.scan-page .verdict > .field-error {
+.scan-page .verdict > * > .field-error {
   margin-left: 34px;
 }
 
@@ -311,17 +332,16 @@ a.button-primary:hover {
 .filters {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 12px 20px;
+  gap: 12px;
   margin-top: 18px;
 }
-.severity-filter {
+.filter-buttons {
   display: flex;
   border: 1px solid var(--field-border);
   border-radius: 5px;
   overflow: hidden;
 }
-.severity-filter button {
+.filter-buttons button {
   display: flex;
   gap: 7px;
   align-items: baseline;
@@ -335,54 +355,61 @@ a.button-primary:hover {
   font-weight: 500;
   white-space: nowrap;
 }
-.severity-filter button:last-child {
+.filter-buttons button:last-child {
   border-right: 0;
 }
-.severity-filter button:hover:enabled {
+.filter-buttons button:not(:disabled, [aria-disabled='true']):hover {
   background: #f6f8fb;
 }
-.severity-filter button:focus-visible {
+.filter-buttons button:focus-visible {
   outline-offset: -3px;
 }
-.severity-filter button:disabled {
+.filter-buttons button:disabled,
+.scan-page .filter-buttons button[aria-disabled='true'] {
   opacity: 1;
   background: var(--panel);
   color: var(--muted);
 }
-.severity-filter button[aria-pressed='true'] {
+.filter-buttons button[aria-pressed='true'] {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.severity-filter b {
+/* System colors have no soft background or inner line. */
+@media (forced-colors: active) {
+  .scan-page .filter-buttons button[aria-pressed='true'],
+  .scan-page .filter-buttons button[aria-pressed='true']:hover {
+    /* Otherwise the browser puts a plate behind the text and hides it. */
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    outline-color: HighlightText;
+    box-shadow: none;
+  }
+  .scan-page .filter-buttons button[aria-disabled='true'] {
+    color: GrayText;
+  }
+  /* The lines between the buttons on a phone. */
+  .scan-page .severity-filter {
+    background: ButtonBorder;
+  }
+}
+.filter-buttons b {
   font-size: 15px;
   font-weight: 680;
   font-variant-numeric: tabular-nums;
 }
-.unknown-count {
+.filter-buttons .icon {
+  align-self: center;
+}
+.count {
+  display: inline-grid;
+  text-align: start;
+}
+.count > span {
+  grid-area: 1 / 1;
+}
+.count-room {
   visibility: hidden;
-}
-.fix-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 8px 14px;
-  border: 1px solid var(--field-border);
-  border-radius: 5px;
-  background: #fff;
-  font-size: 13px;
-  cursor: pointer;
-}
-.fix-toggle input {
-  width: 18px;
-  height: 18px;
-  min-height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-.fix-toggle:has(input:checked) {
-  background: var(--accent-soft);
-  border-color: var(--accent);
 }
 .list-note {
   margin: 14px 0 8px;
@@ -711,15 +738,17 @@ a.button-primary:hover {
   border-radius: 5px;
   padding: 18px 20px 20px;
 }
-.policy-check label {
+.scan-page .field > :first-child {
   display: block;
   margin-bottom: 6px;
   font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
 }
-.policy-check select {
+.scan-page .field select {
   width: 100%;
 }
-.policy-check select + label {
+.policy-check .field + .field {
   margin-top: 14px;
 }
 .policy-check .field-help {
@@ -811,7 +840,6 @@ a.button-primary:hover {
   .scan-page button:not(.tabs button, .show-rules),
   .scan-page select,
   .link-button,
-  .fix-toggle,
   .show-rules {
     min-height: 44px;
   }
@@ -838,12 +866,8 @@ a.button-primary:hover {
     padding: 14px 16px 16px;
     margin-top: 16px;
   }
-  .verdict-loading::after {
+  .verdict-loading:not(:has(.verdict-space))::after {
     height: 135px;
-  }
-  /* Both menus and the button, one below the other. */
-  .verdict-loading-policies::after {
-    height: 286px;
   }
   .verdict h2 {
     font-size: 19px;
@@ -852,12 +876,13 @@ a.button-primary:hover {
   .verdict ul,
   .verdict .do-next,
   .verdict .pick,
-  .scan-page .verdict > .field-error {
+  .scan-page .verdict > * > .field-error {
     margin-left: 0;
   }
-  .verdict .pick select,
+  .verdict .pick .field,
   .verdict .pick button {
-    width: 100%;
+    flex-basis: 100%;
+    max-width: none;
   }
   .tabs {
     gap: 24px;
@@ -873,19 +898,17 @@ a.button-primary:hover {
   .severity-filter {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
     width: 100%;
+    background: var(--line);
   }
-  .severity-filter button {
-    align-items: center;
-    gap: 6px;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--line);
-  }
-  .severity-filter button:nth-child(3n) {
-    border-right: 0;
-  }
-  .severity-filter button:nth-child(n + 4) {
-    border-bottom: 0;
+  /* A count that doesn't fit goes below its label instead of being cut off. */
+  .filter-buttons button {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 5px;
+    padding: 10px 8px;
+    border: 0;
   }
 
   /* Each package becomes a block: name, counts, fix */

@@ -143,10 +143,6 @@ label {
 .history-controls {
   margin-block: 18px 12px;
 }
-.history-controls select {
-  min-height: 34px;
-  padding-block: 6px;
-}
 .table-scroll {
   border-top: 1px solid var(--line);
   scrollbar-color: #bcc7d5 transparent;

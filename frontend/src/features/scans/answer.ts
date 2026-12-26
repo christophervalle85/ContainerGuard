@@ -30,14 +30,7 @@ type AnswerAction =
 type Reason = string | { text: string; strong: string };
 /** One box: the result, why, and what to do next. */
 export interface Answer {
-  tone:
-    | 'not-met'
-    | 'met'
-    | 'plain'
-    | 'problem'
-    | 'running'
-    | 'loading'
-    | 'loading-policies';
+  tone: 'not-met' | 'met' | 'plain' | 'problem' | 'running' | 'loading';
   icon: IconName | 'pulse';
   heading: string;
   reasons: Reason[];
@@ -302,13 +295,9 @@ function unsupportedWarning(scan: ScanDetails) {
   const name = systemName(scan.operating_system);
   return `Its operating system${name ? `, ${name},` : ''} no longer gets security updates, so there may be more than the scan found.`;
 }
-export function loadingChecksAnswer(
-  scan: ScanDetails,
-  /** The policy menu comes next, so the box is already as high as with it. */
-  policies = false,
-): Answer {
+export function loadingChecksAnswer(scan: ScanDetails): Answer {
   return {
-    tone: policies ? 'loading-policies' : 'loading',
+    tone: 'loading',
     icon: 'pulse',
     heading: 'Loading the policy result',
     reasons: scan.vulnerabilities?.total

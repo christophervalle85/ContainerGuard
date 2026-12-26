@@ -12,10 +12,11 @@ import {
   resultAnswer,
   uncheckableAnswer,
 } from './answer';
-import { AnswerBox } from './AnswerBox';
+import type { Answer } from './answer';
+import { AnswerBox, AnswerText } from './AnswerBox';
 import { ChecksPanel } from './ChecksPanel';
 import { PackagesPanel } from './PackagesPanel';
-import { PolicyPicker } from './PolicyPicker';
+import { PolicyPicker, PolicyPickerSpace } from './PolicyPicker';
 import {
   describeLateProblem,
   describeOutcome,
@@ -120,6 +121,8 @@ export function CompletedScan({
 
   const saved = evaluations.loading ? undefined : evaluations.data;
   let answer = uncheckable;
+  /** The answer that offers the policies, while they load. */
+  let coming: Answer | undefined;
   if (!answer) {
     if (evaluations.failed) answer = checksNotLoadedAnswer(scan);
     else if (!saved) answer = loadingChecksAnswer(scan);
@@ -131,8 +134,10 @@ export function CompletedScan({
         check.policies?.length !== 0,
         now,
       );
-      if (answer.pickPolicy && check.loading)
-        answer = loadingChecksAnswer(scan, true);
+      if (answer.pickPolicy && check.loading) {
+        coming = answer;
+        answer = loadingChecksAnswer(scan);
+      }
     }
   }
 
@@ -226,6 +231,14 @@ export function CompletedScan({
           evaluations.retry();
         }}
         check={check}
+        space={
+          coming && (
+            <>
+              <AnswerText answer={coming} />
+              <PolicyPickerSpace />
+            </>
+          )
+        }
       >
         {answer.pickPolicy && (
           <PolicyPicker

@@ -43,10 +43,8 @@ export function PolicyPicker({
 
   const inTab = place === 'tab';
   const policyMenu = (
-    <>
-      <label className={inTab ? undefined : 'sr-only'} htmlFor={`${id}-policy`}>
-        {label}
-      </label>
+    <div className="field policy-field">
+      <label htmlFor={`${id}-policy`}>{label}</label>
       <select
         id={`${id}-policy`}
         value={policy.policy_id}
@@ -61,32 +59,24 @@ export function PolicyPicker({
           </option>
         ))}
       </select>
-      {versions.length > 1 && (
-        <>
-          <label
-            className={inTab ? undefined : 'sr-only'}
-            htmlFor={`${id}-version`}
-          >
-            Version
-          </label>
-          <select
-            id={`${id}-version`}
-            value={version.policy_version_id}
-            onChange={(event) => check.chooseVersion(event.target.value)}
-          >
-            {versions.map((item, index) => (
-              <option
-                key={item.policy_version_id}
-                value={item.policy_version_id}
-              >
-                Version {item.version_number}
-                {index === 0 ? ' (newest)' : ''}
-              </option>
-            ))}
-          </select>
-        </>
-      )}
-    </>
+    </div>
+  );
+  const versionMenu = versions.length > 1 && (
+    <div className="field">
+      <label htmlFor={`${id}-version`}>Version</label>
+      <select
+        id={`${id}-version`}
+        value={version.policy_version_id}
+        onChange={(event) => check.chooseVersion(event.target.value)}
+      >
+        {versions.map((item, index) => (
+          <option key={item.policy_version_id} value={item.policy_version_id}>
+            Version {item.version_number}
+            {index === 0 ? ' (newest)' : ''}
+          </option>
+        ))}
+      </select>
+    </div>
   );
   const help = (
     <p className="field-help" id={`${id}-help`}>
@@ -117,6 +107,7 @@ export function PolicyPicker({
   return inTab ? (
     <div className="policy-check">
       {policyMenu}
+      {versionMenu}
       {help}
       {button}
       {error}
@@ -124,9 +115,37 @@ export function PolicyPicker({
   ) : (
     <div className="pick">
       {policyMenu}
+      {versionMenu}
       {button}
       {error}
       {help}
+    </div>
+  );
+}
+
+const strictRules = {
+  max_critical: 0,
+  max_high: 0,
+  require_sbom: true,
+  unknown_severity_action: 'fail',
+} as const;
+/** As much room as the menus in the box take, while the policies load. */
+export function PolicyPickerSpace() {
+  return (
+    <div className="pick">
+      {['Policy', 'Version'].map((label) => (
+        <div
+          key={label}
+          className={label === 'Policy' ? 'field policy-field' : 'field'}
+        >
+          <span>{label}</span>
+          <select disabled />
+        </div>
+      ))}
+      <button type="button" className="button-primary" disabled>
+        Check against policy
+      </button>
+      <p className="field-help">{describeRules(strictRules)}</p>
     </div>
   );
 }
