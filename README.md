@@ -33,10 +33,13 @@ end-to-end tour.
 
 ## Versioned images
 
-The release workflow is being added for separate API, worker and dashboard images
-on GHCR. The [release guide](docs/releases.md) covers digest-pinned installation,
-public-access verification and recovery. First-release publication is still pending;
-the source setup below remains the verified way to start the project.
+There is no packaged release to install at the moment, so build from source with the
+setup below. The installation files for the first release, v0.1.0, are no longer
+available, and its images on GHCR do not include later updates.
+
+Future releases will be signed. The [release guide](docs/releases.md) explains how to
+verify one and run it without building source; no signed release has been published
+yet.
 
 ## Run it locally
 
@@ -826,7 +829,7 @@ python3 -m scripts.scan_security --kind image --input containerguard-api:securit
 ```
 
 Repeat the image commands for `worker`; for `frontend`, use `Dockerfile.frontend`
-with build context `frontend`. CI contains the complete matrix. The installer
+with build context `.`. Its Dockerfile-specific allowlist isolates frontend inputs. CI contains the complete matrix. The installer
 builds Trivy from checksum-pinned source with reviewed Go patches; its first
 build needs internet access and can take several minutes. The API and worker use
 lean Alpine Python runtimes, with build tools and pip excluded from the runtime.

@@ -49,11 +49,13 @@ def test_installer_rejects_checksum_mismatch_without_installing(tmp_path, monkey
 
 def test_repeated_scanner_and_python_versions_agree():
     from app.scanning.trivy.sbom import NEW_SCAN_VERSIONS
+    from scripts.releases.supply_chain.sbom import SCANNER_VERSION
 
     trivy = json.loads((ROOT / "security/tools.json").read_text())["trivy"]
     worker = (ROOT / "Dockerfile.worker").read_text()
     api = (ROOT / "Dockerfile.api").read_text()
     assert trivy["version"] in NEW_SCAN_VERSIONS
+    assert trivy["version"] == SCANNER_VERSION
     # The standalone scripts keep their own lists; a release fails if one is missed.
     for script in ("scripts/scan_security.py", "scripts/releases/checks.py"):
         listed = set(
@@ -81,3 +83,9 @@ def test_repeated_scanner_and_python_versions_agree():
         if line.startswith("ARG PYTHON_IMAGE=")
     }
     assert len(python_images) == 1
+    # The image's own variable must name the Nginx version that is installed.
+    frontend = (ROOT / "Dockerfile.frontend").read_text()
+    nginx = re.search(r"^ENV NGINX_VERSION=(\S+)$", frontend, re.MULTILINE)[1]
+    installed = re.findall(r"\bnginx(?:-module-\w+(?:-\w+)?)?=(\S+)", frontend)
+    assert len(installed) == 5
+    assert all(re.match(re.escape(nginx) + r"[-.]", v) for v in installed)
