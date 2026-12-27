@@ -108,7 +108,7 @@ Configure it identically for application entry points that create scans. It is a
 local operator setting, not a capacity benchmark.
 
 An active scan is a real Trivy scan whose persisted status is queued or running.
-Retry delays and interrupted scans count. Completed and failed scans do not;
+Retry delays count, and so do interrupted scans that still say running. Completed and failed scans do not;
 mock records do not. Admission obtains a dedicated PostgreSQL transaction advisory
 lock, counts active scans, and inserts the new queued scan within that same
 transaction. This serializes competing admissions across API processes and avoids

@@ -3,7 +3,10 @@
 import json
 import math
 import re
+from collections.abc import Callable
 from http.client import HTTPException
+from queue import Empty, SimpleQueue
+from threading import Thread
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -91,23 +94,62 @@ def _get_bytes(opener, request: Request, timeout: float, limit: int) -> bytes:
     return body
 
 
+def _finish_within[T](seconds: float, work: Callable[[], T]) -> T:
+    """Stop waiting for registry work after a total time.
+
+    A socket timeout starts again with every byte, so a server that answers slowly
+    enough never reaches it. The abandoned thread can't outlive the scan's process.
+    """
+    outcome: SimpleQueue[tuple[T | None, Exception | None]] = SimpleQueue()
+
+    def run() -> None:
+        try:
+            outcome.put((work(), None))
+        except Exception as error:
+            outcome.put((None, error))
+
+    Thread(target=run, name="registry-request", daemon=True).start()
+    try:
+        result, error = outcome.get(timeout=seconds)
+    except Empty:
+        raise RegistryRequestError("unavailable") from None
+    if error is not None:
+        raise error
+    return result
+
+
 def fetch_docker_index(
     repository: str,
     tag: str,
     timeout_seconds: float = 10,
     max_response_bytes: int = 2 * 1024 * 1024,
+    total_timeout_seconds: float = 30,
 ) -> str:
-    """Use fixed HTTPS endpoints and a timeout for each network operation."""
+    """Fetch an image index from fixed HTTPS endpoints.
+
+    timeout_seconds limits each network operation. total_timeout_seconds limits the
+    token and index requests together.
+    """
     _validate_repository_and_tag(repository, tag)
-    if (
-        isinstance(timeout_seconds, bool)
-        or not isinstance(timeout_seconds, (int, float))
-        or not math.isfinite(timeout_seconds)
-        or timeout_seconds <= 0
+    if any(
+        isinstance(limit, bool)
+        or not isinstance(limit, (int, float))
+        or not math.isfinite(limit)
+        or limit <= 0
+        for limit in (timeout_seconds, total_timeout_seconds)
     ):
         raise ValueError("Timeout must be finite and positive")
     if type(max_response_bytes) is not int or max_response_bytes <= 0:
         raise ValueError("Response size limit must be a positive integer")
+    return _finish_within(
+        total_timeout_seconds,
+        lambda: _request_index(repository, tag, timeout_seconds, max_response_bytes),
+    )
+
+
+def _request_index(
+    repository: str, tag: str, timeout_seconds: float, max_response_bytes: int
+) -> str:
     opener = build_opener(NoRedirect())
     query = urlencode(
         {"service": "registry.docker.io", "scope": f"repository:{repository}:pull"}

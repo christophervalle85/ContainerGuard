@@ -103,4 +103,6 @@ def test_rq_failure_traceback_does_not_store_sensitive_exception_text(
         assert sensitive not in caplog.text
         assert "Scan job interrupted" in (job.latest_result().exc_string or "")
         with Session(engine) as session:
-            assert session.get(Scan, scan_id).status == "queued"
+            stored = session.get(Scan, scan_id)
+            assert stored.status == "failed"
+            assert sensitive not in stored.error_details

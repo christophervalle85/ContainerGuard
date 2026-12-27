@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,7 @@ SCAN_FAILURE_MESSAGES = {
     "output_limit": "Scanner exceeded its output limit",
     "invalid_report": "Scanner returned an invalid or mismatched report",
     "persistence_failed": "Scan results could not be saved",
+    "scan_interrupted": "Scan was stopped before it finished",
 }
 # Failed submissions have their own code. Older scans use resolution_failed for every
 # image that could not be resolved.
@@ -402,6 +403,51 @@ def fail_trivy_scan(
         scan.error_details = f"{error_code}: {message}"
         scan.completed_at = datetime.now(UTC)
         scan.status = "failed"
+
+
+def fail_interrupted_scan(
+    session: Session,
+    scan_id: UUID,
+    error_code: str,
+    *,
+    job_started: datetime,
+    job_ended: datetime,
+    will_retry: bool,
+) -> bool:
+    """Record that a scan's job ended without saving an outcome.
+
+    A running scan fails even when the job will be retried, because a retry only picks
+    up queued scans. It must have started during this job: otherwise another job is
+    still working on it. A queued scan fails once nothing is left to pick it up. A
+    saved outcome is never replaced. Returns whether the scan was changed.
+    """
+    message = SCAN_FAILURE_MESSAGES.get(error_code)
+    if message is None:
+        raise ValueError("Unknown scan error code")
+
+    with session.begin():
+        # A killed process can hold the row until PostgreSQL notices that it is gone.
+        session.execute(text("SET LOCAL lock_timeout = '10s'"))
+        scan = session.scalar(
+            select(Scan)
+            .where(Scan.id == scan_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if scan is None or scan.scanner_name != "trivy":
+            return False
+        cut_off = (
+            scan.status == "running"
+            and scan.started_at is not None
+            and job_started <= scan.started_at <= job_ended
+        )
+        abandoned = scan.status == "queued" and not will_retry
+        if not (cut_off or abandoned):
+            return False
+        scan.error_details = f"{error_code}: {message}"
+        scan.completed_at = datetime.now(UTC)
+        scan.status = "failed"
+    return True
 
 
 def fail_queued_scan(session: Session, scan_id: UUID) -> None:

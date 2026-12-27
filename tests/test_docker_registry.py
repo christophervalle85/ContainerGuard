@@ -1,8 +1,13 @@
 import io
 import json
+import socket
+import time
+from contextlib import contextmanager
 from importlib import import_module
+from threading import Thread
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import build_opener
 
 import pytest
 
@@ -165,13 +170,64 @@ def test_rejects_unsafe_request_paths_before_network_access(
 
 @pytest.mark.parametrize(
     "options",
-    [{"timeout_seconds": 0}, {"timeout_seconds": True}, {"max_response_bytes": 0}],
+    [
+        {"timeout_seconds": 0},
+        {"timeout_seconds": True},
+        {"total_timeout_seconds": 0},
+        {"total_timeout_seconds": float("inf")},
+        {"max_response_bytes": 0},
+    ],
 )
 def test_rejects_invalid_request_limits(monkeypatch, options):
     registry, transport = prepare_transport(monkeypatch)
     with pytest.raises(ValueError):
         registry.fetch_docker_index("library/alpine", "3.20", **options)
     assert transport.requests == []
+
+
+@contextmanager
+def slow_server(slow_part):
+    """Answer over a real connection, one byte at a time in the chosen part."""
+    body = b'{"token": "sample-token"}'
+    head = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body)
+
+    def answer(listener):
+        try:
+            connection, _ = listener.accept()
+            with connection:
+                connection.recv(65536)
+                for name, part in (("headers", head), ("body", body)):
+                    if name != slow_part:
+                        connection.sendall(part)
+                        continue
+                    for byte in part:
+                        connection.sendall(bytes([byte]))
+                        time.sleep(0.2)
+        except OSError:
+            pass
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        Thread(target=answer, args=(listener,), daemon=True).start()
+        yield listener.getsockname()[1]
+
+
+@pytest.mark.parametrize("slow_part", ["headers", "body"])
+def test_stops_waiting_for_an_answer_that_only_trickles_in(monkeypatch, slow_part):
+    registry = import_module("app.registries.docker_hub")
+    with slow_server(slow_part) as port:
+
+        class LocalTransport:
+            def open(self, request, timeout):
+                return build_opener().open(f"http://127.0.0.1:{port}/", timeout=timeout)
+
+        monkeypatch.setattr(registry, "build_opener", lambda *_: LocalTransport())
+        started = time.monotonic()
+        with pytest.raises(registry.RegistryRequestError) as error:
+            registry.fetch_docker_index(
+                "library/alpine", "3.20", timeout_seconds=2, total_timeout_seconds=0.5
+            )
+    assert error.value.code == "unavailable"
+    assert time.monotonic() - started < 2
 
 
 def test_disallows_redirecting_bearer_tokens_to_another_host():
