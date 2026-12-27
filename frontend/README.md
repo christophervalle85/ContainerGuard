@@ -124,7 +124,7 @@ status. Refreshing this view never submits another scan.
 
 A scan that is still waiting or running after 30 minutes gets an explanation and
 a pointer to
-[recovering an interrupted scan](../README.md#recover-an-interrupted-scan).
+[recovering an interrupted scan](../docs/running.md#recover-an-interrupted-scan).
 
 ## Review findings and the SBOM
 

@@ -27,7 +27,8 @@ its age also illustrates why completed scanning is not a security verdict.
 6. Select either version again: the menu shows its saved result instead of the
    button. Refresh the page: the checks, their times, and their rules remain
    unchanged.
-7. Recreate the application containers using the README's update sequence.
+7. Recreate the application containers using the
+   [update steps](running.md#update-an-existing-installation).
    The scan, findings, artifact, policy versions, and evaluations remain in
    PostgreSQL. Download the same SBOM and compare its checksum again.
 
