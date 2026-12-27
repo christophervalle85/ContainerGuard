@@ -121,7 +121,7 @@ A subsequent scan saved database format version 2 with `UpdatedAt`
 `2026-10-06T13:07:05.606377799Z`, `NextUpdate`
 `2026-10-07T13:07:05.606377538Z`, and `DownloadedAt`
 `2026-10-06T18:47:47.88503Z`. These observed values are not a freshness guarantee.
-The README includes a reproducible development command. Tests also exercise
+The [development guide](../development/guide.md#direct-scans-for-debugging) includes a reproducible command. Tests also exercise
 truncated chunked HTTP responses so interrupted registry transfers become saved
 resolution failures instead of leaving a running attempt.
 

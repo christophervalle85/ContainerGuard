@@ -48,7 +48,7 @@ The migration service depends on healthy PostgreSQL. API and worker startup also
 require migrations to exit successfully; a failed migration blocks them.
 An upgrade explicitly reruns the migration command before application recreation,
 so an old completed migration container is not used as evidence of a new upgrade.
-See the README for the command sequence and configuration details.
+See [Running ContainerGuard](../running.md) for the command sequence and configuration details.
 
 Startup gates do not provide ongoing recovery during service outages. The API
 health check requests `/health`, which means the API process responds. It does
@@ -86,7 +86,7 @@ guarantee. See [background jobs](jobs.md) for failure windows.
 The existing `postgres_data` and `redis_data` volumes retain their names and
 contents. `trivy_cache` stores the scanner database separately from host caches.
 Fresh volumes inherit the cache directory ownership needed by the non-root
-worker. The README includes a narrowly scoped ownership repair for existing
+worker. The [troubleshooting guide](../running.md#container-logs-and-troubleshooting) includes a narrowly scoped ownership repair for existing
 cache volumes with incorrect permissions.
 
 Ordinary restarts and application container replacement preserve named volumes.

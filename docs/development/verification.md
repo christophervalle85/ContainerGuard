@@ -76,7 +76,7 @@ ContainerGuard release has been published yet.
   version command passed. The full runtime exercise used linux/amd64 images under
   emulation, matching the CI image platform.
 
-Run the commands in the [README](../../README.md#run-the-checks) to repeat checks.
+Run the commands in the [development guide](guide.md#run-the-checks) to repeat checks.
 Tests use dedicated PostgreSQL/Redis services and disposable schemas/queues.
 
 ## Vulnerability gate and remediation
@@ -166,6 +166,33 @@ Real PostgreSQL concurrency tests cover the last-slot race and lock timeout.
 Retries, recovery, interrupted enqueue gaps, terminal capacity release, invalid
 startup configuration, safe 422/429 responses, and actual RQ stored tracebacks/logs
 have targeted coverage. No live job was killed to manufacture interruption.
+
+## Earlier demonstrations
+
+Local scans with Trivy 0.75.0 and `linux/amd64` produced these results:
+
+| Case | Observed result | Manifest digest |
+| --- | --- | --- |
+| `alpine:3.20` | Completed with zero findings; retrieved through the API | `sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e` |
+| `alpine:3.20.0` | Completed with 70 persisted findings | `sha256:216266c86fc4dcef5619930bd394245824c2af52fd21ba7c6fa0e618657d4c3b` |
+| Randomly generated absent Alpine tag | Saved failure with `resolution_failed` | No resolved image |
+
+The zero-finding case was checked on October 6, 2026. Findings, failure, and
+persisted database metadata were checked on October 7, 2026. Alpine 3.20 also
+produced an end-of-support warning. Counts may change as scanner databases update;
+routine tests use fixtures rather than asserting live counts. The missing tag was
+recorded before registry failures had separate codes; it is now `image_not_found`. The
+[scanning notes](../architecture/scanning.md) explain the storage decisions.
+
+On October 9, 2026, a separate disposable Compose stack verified CycloneDX 1.7
+output from Trivy 0.75.0 for Alpine 3.20.0 on `linux/amd64`. Its 25,482-byte SBOM
+survived application recreation with the same checksum. The scan had 2 CRITICAL,
+21 HIGH, 20 MEDIUM, 27 LOW, and 0 UNKNOWN findings. Thresholds matching those
+observed counts passed; a stricter policy version rejected the same scan without
+changing the earlier evaluation. A controlled SBOM timeout preserved all findings:
+a required-SBOM policy failed, and an optional-SBOM version passed. Migration
+reruns and simulated interruption recovery also preserved the tested history.
+These are observations from that run, not fixed expectations for future scans.
 
 ## Repeating isolated setup
 
