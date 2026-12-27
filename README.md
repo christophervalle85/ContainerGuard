@@ -104,3 +104,7 @@ the worker or Docker itself stopped during a scan, it can stay on "running". Fol
 | [Architecture](docs/architecture/) | Design notes for each part |
 | [Releases](docs/releases.md) | How ready-made images will be published and installed |
 | [Verification](docs/development/verification.md) | What was tested, and when |
+
+## License
+
+ContainerGuard is available under the [MIT License](LICENSE).
