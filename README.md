@@ -105,15 +105,16 @@ Submit an explicit Docker Hub tag such as `docker.io/library/alpine:3.20.0`.
 digest inputs, and missing tags receive 422 before a scan is saved.
 
 `MAX_ACTIVE_SCANS` defaults to 20 (allowed range 1–1000). It counts queued and
-running real scans, including delayed retries and interrupted attempts. At the
+running real scans, including delayed retries. At the
 limit, submission returns 429 with `Retry-After: 30`, without creating a row or
 job. That header is a retry hint. The dashboard explains the rejection and does
 not repeat the submission automatically.
 
 Admission is serialized in PostgreSQL across application processes. The normal
-Compose setup executes one job at a time in one worker. Interrupted attempts keep
-their slot until you inspect and recover them; see [recovery](#recover-an-interrupted-scan)
-and the [job lifecycle](docs/architecture/jobs.md). Database lock contention and
+Compose setup executes one job at a time in one worker. An interrupted scan that is
+saved as failed gives up its slot. One that still says running keeps it until you
+inspect and recover it; see [recovery](#recover-an-interrupted-scan) and the
+[job lifecycle](docs/architecture/jobs.md). Database lock contention and
 queue outages return safe 503 responses.
 
 ### Update an existing installation
@@ -283,6 +284,7 @@ A scan's details include:
 | `output_limit` | The result was larger than the limit |
 | `invalid_report` | The result could not be used |
 | `persistence_failed` | The result could not be saved |
+| `scan_interrupted` | The scan stopped before it finished, for example because its process was killed |
 | `enqueue_failed` | The scan could not be added to the queue |
 | `resolution_failed` | The image could not be resolved. Used only on scans saved before the first four codes |
 
@@ -629,10 +631,14 @@ The worker runs RQ's scheduler for delayed retries. Its optional `--burst` mode
 exits when the queue is empty and does not wait for future retries; use the
 normal long-running command for the application.
 
+A scan that reaches the job's 10-minute limit, or whose process is killed while the
+worker keeps running, is saved as failed. It is not repeated automatically; scan the
+image again.
+
 PostgreSQL and Redis do not share a transaction. A crash between their writes can
-leave a queued scan without a job, and an interrupted worker can leave a running
-scan. Redis's once-per-second disk synchronization can also lose recent queue
-writes during a hard crash. There is no automatic reconciliation yet.
+leave a queued scan without a job, and a worker that stops in the middle of a scan
+can leave it running. Redis's once-per-second disk synchronization can also lose
+recent queue writes during a hard crash. There is no automatic reconciliation yet.
 
 ### Recover an interrupted scan
 
@@ -704,6 +710,10 @@ job function returned; check the saved scan status for its actual outcome.
   show lifecycle events, but scanner download progress is captured internally
   and is not streamed into those logs. Recreating the worker retains its cache;
   future updates still need downloads.
+- **Worker is unhealthy after the computer slept:** its registration expires during a
+  long sleep. The worker registers again at its next check-in, normally within
+  75 seconds of waking. A scan that was running when the computer went to sleep can be
+  saved as failed after waking, because the time asleep counts towards its limit.
 - **A scan stays running after an interruption:** inspect it and follow manual
   recovery above. Restarting a container does not automatically repair the row.
 - **Worker refuses to restart after a forced stop:** the fixed worker name can

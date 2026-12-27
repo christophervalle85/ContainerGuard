@@ -39,14 +39,36 @@ failures do not trigger another scan. An opaque nonzero scanner exit is treated
 as permanent because its diagnostic text is not used to guess a network cause.
 The direct synchronous development helper does not use background retries.
 
-RQ can retry an unexpected exception too. That does not guarantee another scan:
-if the database still says running, the claim guard skips it. Unexpected worker
-or persistence failures may therefore need manual inspection and recovery.
+A scan can also be cut off without a classified failure. The task saves it as failed:
+`scanner_timeout` when the job reaches its time limit, `scan_interrupted` for any
+other unexpected error. After every job, the worker also saves `scan_interrupted` for a
+scan that the job started and that still says running, for example because the job's
+process was killed. A scan started by another job is left alone. RQ may still retry the job, but the claim guard skips a
+failed scan, so the image is not scanned again. A scan that was still queued keeps
+its place while RQ has a retry left. None of this replaces a saved outcome.
+
+Trivy runs in its own process session, so killing the job doesn't stop it. Before
+saving the interruption, the worker stops every process that inherited the job's
+execution ID. It finds them through `/proc`, so this works in the worker container and
+on Linux. With a worker on macOS, Trivy runs until its own time limit.
+
+If PostgreSQL can't be reached at that moment, the row stays as it was and the worker
+logs `scan_interruption_not_saved`. That scan needs manual inspection and recovery.
 
 The worker must remain running for delayed retries. Burst mode processes waiting
 jobs and exits when the queue is empty; it does not wait for future retry times.
 The queue's job timeout is 600 seconds; scanner execution normally has a
 300-second deadline and separate bounded registry and metadata operations.
+Registry requests have two limits: 10 seconds for each network operation, and
+30 seconds for the token and index requests together. The second one stops an answer
+that keeps arriving too slowly to be useful.
+
+## Worker registration
+
+The worker's Redis record expires if it stops checking in, such as while a laptop
+sleeps. Every check-in writes its registration details and adds it to RQ's lists again,
+so it reappears by itself. RQ's job counters start again from zero. The health check and the recovery command both depend on
+that registration.
 
 ## Storage and failure windows
 
@@ -62,9 +84,9 @@ reply can also leave the API uncertain about whether Redis accepted the job.
 Known enqueue failures mark a still-queued record failed when PostgreSQL is
 reachable; that write does not overwrite a scan a worker has already claimed.
 
-A worker crash can leave a running row. Database failure during completion or
-failure recording can also prevent a durable terminal outcome. These cases
-require checking the stored scan rather than assuming RQ's job status is enough.
+A crash of the worker itself, or of the Docker engine, can leave a running row.
+Database failure during completion or failure recording can also prevent a durable
+terminal outcome. These cases require checking the stored scan rather than assuming RQ's job status is enough.
 A row claim prevents overlapping duplicate execution in the normal path; it is
 not a lease or an exactly-once guarantee across services.
 
@@ -149,14 +171,15 @@ request sees earlier committed inserts. Other isolation levels are rejected.
 Lock acquisition has a two-second timeout. Capacity rejection returns 429 and
 `Retry-After: 30`; contention returns 503. Neither creates a scan or RQ job.
 
-Queued/running Trivy rows count, including retry delays and interrupted jobs.
-Terminal and mock rows do not. Recovery reuses the existing slot. The existing
+Queued/running Trivy rows count, including retry delays and interrupted jobs that
+still say running. Terminal and mock rows do not. Recovery reuses the existing slot. The existing
 commit-before-enqueue gap remains possible, and keeps a slot until inspected.
 Do not release slots by deleting evidence or expiring a timer while work may run.
 
 Unexpected task errors are replaced with a fixed `RuntimeError` without the
 original exception context before reaching RQ. The RQ job still fails; PostgreSQL
-remains the outcome to inspect, and an interrupted active row can need recovery.
+remains the outcome to inspect. The task saves an interrupted row as failed when it can;
+otherwise the row can need recovery.
 Tests inspect actual RQ result tracebacks and captured logs with credential
 sentinels. Classified workflow failures and their bounded retries retain their
 existing behavior. Application logging is still not a general-purpose redactor.
